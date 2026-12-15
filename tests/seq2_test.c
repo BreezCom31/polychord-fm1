@@ -529,22 +529,22 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     trk[0].p[P_CHORD] = 1;                           /* TRIAD: C4 = C E G */
     trk[0].p[P_VLEAD] = 0;
     trk[0].p[P_AMODE] = 0;
-    check(perf_mode(0, &v) == PF_OFF && perf_mode(20, &v) == PF_STRUM && v == 20u && perf_mode(-60, &v) == PF_STRUM && v == 60u &&
-          perf_mode(61, &v) == PF_STRUM2 && v == 1u && perf_mode(-120, &v) == PF_STRUM2 && v == 60u &&
-          perf_mode(140, &v) == PF_SLOP && v == 20u && perf_mode(190, &v) == PF_HARP && v == 10u &&
+    check(perf_mode(0, &v) == PF_OFF && perf_mode(20, &v) == PF_STRUM && v == 200u && perf_mode(-60, &v) == PF_STRUM && v == 600u &&
+          perf_mode(61, &v) == PF_STRUM2 && v == 10u && perf_mode(-120, &v) == PF_STRUM2 && v == 600u &&
+          perf_mode(140, &v) == PF_SLOP && v == 200u && perf_mode(190, &v) == PF_HARP && v == 100u &&
           perf_mode(241, &v) == PF_PAT && v == 0u && perf_mode(248, &v) == PF_PAT && v == 7u,
           "play modes: STRUM 1..60, STRUM2 61..120, SLOP 121..180, HARP 181..240, PATTERN 241..248");
     param_format(&TP[P_STRUM], 20, b, &u);
-    n = !strcmp(b, "20");
+    n = !strcmp(b, "200") && !strcmp(u, "ms");
     param_format(&TP[P_STRUM], 85, b, &u);
-    n &= !strcmp(b, "2X25") && !strcmp(u, "ms");
+    n &= !strcmp(b, "X250") && !strcmp(u, "ms");
     param_format(&TP[P_STRUM], -190, b, &u);
-    n &= !strcmp(b, "HP-10");
+    n &= !strcmp(b, "H-100");
     param_format(&TP[P_STRUM], 243, b, &u);
     n &= !strcmp(b, "PAT3") && !*u;
-    check(n, "play modes: shown as 20, 2X25 ms, HP-10 ms, PAT3");
+    check(n, "play modes: shown as 200 ms, X250 ms, H-100 ms, PAT3");
     /* STRUM2 20 ms: C E G, then C E G an octave up, 20 ms apart */
-    trk[0].p[P_STRUM] = 80;
+    trk[0].p[P_STRUM] = 62;
     fm1_in.notes = 1u << 7; run_block();
     n = gated(&trk[0], c);
     check(n == 1u && c[0] == 60, "STRUM2 20: the lowest note at once");
@@ -554,7 +554,7 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     keys(0);
     for (k = 0; k < 20u; k++) run_block();
     check(gated(&trk[0], c) == 0u, "STRUM2: the key let go: the octave above ends too");
-    trk[0].p[P_STRUM] = -80;                          /* from the top down */
+    trk[0].p[P_STRUM] = -62;                          /* from the top down */
     fm1_in.notes = 1u << 7; run_block();
     n = gated(&trk[0], c);
     check(n == 1u && c[0] == 79, "STRUM2 -20: the highest note of the upper octave first");
@@ -562,7 +562,7 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     for (k = 0; k < MS(200); k++) run_block();
     check(gated(&trk[0], c) == 0u, "STRUM2: let go before the notes start: none starts (no hanging note)");
     /* HARP 10 ms: three octaves */
-    trk[0].p[P_STRUM] = 190;
+    trk[0].p[P_STRUM] = 181;
     fm1_in.notes = 1u << 7; run_block();
     for (k = 0; k < MS(10 * 9); k++) run_block();
     n = gated(&trk[0], c);
@@ -571,7 +571,7 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     for (k = 0; k < 20u; k++) run_block();
     check(gated(&trk[0], c) == 0u, "HARP: the key let go: every octave ends");
     /* SLOP 30 ms: the same timing every time */
-    trk[0].p[P_STRUM] = 150;
+    trk[0].p[P_STRUM] = 123;
     for (v = 0; v < 2u; v++) {
         uint32_t seen = 0;
         first[v][0] = first[v][1] = first[v][2] = 0;
@@ -607,7 +607,7 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     check(n == 0u, "PATTERN: the key let go: it stops (nothing for four more steps)");
     {   /* recorded with STRUM2: the step keeps the chord's three notes, not the octave above */
         uint32_t into, slen, i, got = 0, more = 0;
-        trk[0].p[P_STRUM] = 80;
+        trk[0].p[P_STRUM] = 62;
         song.rec = 1u << 0;
         transport_req = 1;
         run_block();
@@ -688,7 +688,7 @@ static void t_chordplus(void)
     check(gated(&trk[0], c) == 0u, "CHORD+ keys: all let go: nothing held");
     check(kb_map(&trk[0], 1) == KB_SILENT, "CHORD+: a modifier key plays no note of its own");
     /* STRUM 20 ms down: the notes start low to high, 20 ms apart */
-    trk[0].p[P_STRUM] = 20;
+    trk[0].p[P_STRUM] = 2;
     fm1_in.notes = 1u << 7; run_block();
     n = gated(&trk[0], c);
     check(n == 1u && c[0] == 60, "STRUM 20: the lowest note at once");
@@ -699,7 +699,7 @@ static void t_chordplus(void)
     check(gated(&trk[0], c) == 3u, "STRUM 20: the third 20 ms after that");
     keys(0);
     for (k = 0; k < 20u; k++) run_block();
-    trk[0].p[P_STRUM] = -20;                          /* up: from the highest */
+    trk[0].p[P_STRUM] = -2;                          /* up: from the highest */
     fm1_in.notes = 1u << 7; run_block();
     n = gated(&trk[0], c);
     check(n == 1u && c[0] == 67, "STRUM -20 (up): the highest note first");
@@ -720,7 +720,7 @@ static void t_chordplus(void)
     steps_clear(&trk[0]);
     trk[0].step[0].n = 3; trk[0].step[0].note[0] = 60; trk[0].step[0].note[1] = 64; trk[0].step[0].note[2] = 67;
     trk[0].step[0].time = ST_NOTE; trk[0].step[0].vel = 100;
-    trk[0].p[P_STRUM] = 15;
+    trk[0].p[P_STRUM] = 1;
     trk[0].seq_active = 1;
     transport_req = 1;
     for (k = 0; k < 3u; k++) run_block();

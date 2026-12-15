@@ -126,7 +126,7 @@ static const param_desc_t TP[P_COUNT] = {
     [P_SLDEPTH] = PD("DEPTH", F_PCT, 0, 127, 127),
     [P_CHORD] = PE("CHORD", N_CHORD, 0),
     [P_TFLT] = PD("FILT", F_FILT, -64, 63, 0),
-    [P_STRUM] = PD("STRUM", F_INT, -240, 248, 0), /* ms a note: > 0 low to high (down), < 0 high to low; past 60 the
+    [P_STRUM] = PD("STRUM", F_INT, -240, 248, 0), /* 10 ms a step: > 0 low to high (down), < 0 high to low; past 60 the
                                                    * play modes (voice.c perf_mode): STRUM2, SLOP, HARP, PATTERN */
     [P_VLEAD] = PE("VLEAD", N_ONOFF, 0),
     /* 2.6, after Felucca 1.5 / 1.4. The INSERT (fx.c track_insert): TYPE OFF = as before. A B C as the editor
@@ -268,14 +268,14 @@ static uint32_t perf_mode(int32_t v, uint32_t *val)     /* the mode; *val its ms
         *val = (a - 241u) & 7u;
         return PF_PAT;
     }
-    *val = (a - 1u) % 60u + 1u;
+    *val = ((a - 1u) % 60u + 1u) * 10u;                 /* (POLYCHORD: 10 ms a step, 10 .. 600 ms) */
     return PF_STRUM + (a - 1u) / 60u;
 }
 static void param_format(const param_desc_t *d, int32_t v, char *val, const char **unit)
 {
     *unit = "";
-    if (d == &TP[P_STRUM] && (v > 60 || v < -60)) {   /* a play mode: its name, then its ms ("2X25", "HP-12") or "PAT3" */
-        static const char *const PN[6] = {"", "", "2X", "SL", "HP", "PAT"};
+    if (d == &TP[P_STRUM] && v) {                     /* its ms ("250", "-40"), after the play mode's letter ("X250", "H-120"), or "PAT3" */
+        static const char *const PN[6] = {"", "", "X", "S", "H", "PAT"};
         uint32_t x, m = perf_mode(v, &x);
         str_cpy(val, PN[m], 4);
         fmt_int(val + str_len(val), m == PF_PAT ? (int32_t)x + 1 : v < 0 ? -(int32_t)x : (int32_t)x);
