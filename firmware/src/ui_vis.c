@@ -3,14 +3,14 @@
  * any page closes it; SELECT steps through the twelve styles (the name shows a second); a layer held shows
  * its screen as ever, then the visualiser comes back. The keys, PLAY and REC work as always.
  *   1 OSCILLOSCOPE  2 SPECTRUM  3 SPECTROGRAM  4 LISSAJOUS  5 VU METERS  6 CIRCLE
- *   7 TAPE  8 LCD  9 BOUNCE  10 ORBIT  11 WIRES  12 SLOOP (the logo: the sail's bands are the tracks)
+ *   7 TAPE  8 LCD  9 BOUNCE  10 ORBIT  11 WIRES  12 LISSAJOUS 3D (POLYCHORD: a turning figure a track, from its note)
  * It reads what the audio already leaves for the UI: the scope buffers (audio.c, the mix at 22 kHz, left and
  * right, as if MASTER were all the way up: the picture does not follow the volume knob, even at 0), the tracks' peaks (fx.c / drums.c, as the TRACKS meters read them), the notes that started
  * (voice.c vis_hit) and the transport clock. Everything is drawn in the main loop, every other frame, in two
  * bands of 120 rows (the canvas holds 124): no cost to the audio. */
 #define VIS_N 12u
 static const char *const VIS_NAME[VIS_N] = {"OSCILLOSCOPE", "SPECTRUM", "SPECTROGRAM", "LISSAJOUS", "VU METERS",
-                                            "CIRCLE", "TAPE", "LCD", "BOUNCE", "ORBIT", "WIRES", "SLOOP"};
+                                            "CIRCLE", "TAPE", "LCD", "BOUNCE", "ORBIT", "WIRES", "LISSAJOUS 3D"};
 /* vis_on, vis_shown_last, vis_name_t: ui_draw.c; vis_style: panel.c (kept with the settings) */
 #define VIS_FFT 512u
 #define VIS_SG_W 48u                                /* spectrogram: 48 columns of 5 px, 72 rows of 3 px */
@@ -328,10 +328,25 @@ static void vis_update(void)
             }
         }
         break;
-    case 11:                                        /* SLOOP: the sail's bands and the dial fall slowly */
-        for (i = 0; i < 5u; i++)
-            vs.vu[i] = (int16_t)(vs.lvl[i] > vs.vu[i] - 30 ? vs.lvl[i] : vs.vu[i] - 30);
+    case 11: {                                      /* LISSAJOUS 3D: each track's figure, turned and projected */
+        uint32_t bq = vis_beat_q8(), t, j;
+        int32_t sn = isin(bq >> 2), cs = icos(bq >> 2);          /* a turn every 16 beats */
+        for (t = 0; t < 4u; t++) {
+            uint8_t *q = &vis_lj[0][0][0] + t * 384u;            /* 128 points: x, y, how near (0 .. 255) */
+            uint32_t n = vs.wn[t] ? vs.wn[t] : t + 2u, a = 1u + n % 4u, c = 1u + n % 3u, ph = (vs.wph >> 2) + t * 200u;
+            int32_t rad = 44 + 9 * (3 - (int32_t)t) + vs.wamp[t] * 16 / 1000;
+            for (j = 0; j < 128u; j++) {
+                int32_t x = isin(a * j * 8u + ph), y = isin((a + 1u) * j * 8u), z = isin(c * j * 8u + (ph >> 1));
+                int32_t xr = (x * cs + z * sn) >> 15, zr = (z * cs - x * sn) >> 15;
+                int32_t yt = (y * 30784 - zr * 11207) >> 15, zt = (y * 11207 + zr * 30784) >> 15;   /* tilted 20 deg */
+                int32_t k = (rad << 17) / (131072 + zt);                                          /* nearer: larger */
+                q[j * 3u] = (uint8_t)clamp(120 + ((xr * k) >> 15), 0, 239);
+                q[j * 3u + 1u] = (uint8_t)clamp(120 - ((yt * k) >> 15), 0, 239);
+                q[j * 3u + 2u] = (uint8_t)clamp(128 - (zt >> 8), 0, 255);
+            }
+        }
         break;
+    }
     default:
         break;
     }
@@ -554,48 +569,24 @@ static void vis_wires(void)
         cv_text(10, y0 - 22, &FONT_S, lab, TE_COL[i]);
     }
 }
-/* the logo (tools/gen_logo.py at 0.86, centred on 120, 112), alive: the dial is the master, the sail's four
- * bands the tracks (growing with their level, flashing on a note), the boat rocks on the master's wave */
-static void vis_sloop(void)
+/* LISSAJOUS 3D (POLYCHORD): four figures in space, a track each in its colour, turning with the beat. A figure's
+ * knot comes from the last note its track played (vs.wn), it swells with the track's level and drifts as a
+ * detuned pair does; the near side bright, the far side dim; a note flashes it. Points: vis_update (vis_lj) */
+static void vis_lissa3d(void)
 {
-    static const int16_t BAND[4][4] = {{691, 1035, 1659, 1938}, {1118, 1462, 2006, 2285}, {1544, 1888, 2353, 2632},
-                                       {1971, 2315, 2700, 2980}};   /* y0, y1, x right at y0, at y1 (1/16 px) */
-    static const uint16_t DIMC[4] = {RGB(9, 27, 56), RGB(7, 45, 25), RGB(56, 44, 5), RGB(56, 22, 6)};
-    uint32_t bq = vis_beat_q8(), i;
-    int32_t ang = (isin(bq) * 11) >> 15;            /* +-4 degrees (1024 a turn), a sway every four beats */
-    int32_t sn = isin((uint32_t)ang), cs = icos((uint32_t)ang);
-    int32_t px[4], py[4], x, sc = vs.scale > 1600 ? vs.scale : 1600, end;
-#define ROT(X, Y, I) do { int32_t dx_ = (X) - 120 * 16, dy_ = (Y) - 170 * 16;                       \
-        px[I] = 120 * 16 + ((dx_ * cs - dy_ * sn) >> 15); py[I] = 170 * 16 + ((dx_ * sn + dy_ * cs) >> 15); } while (0)
-    /* the dial: 270 degrees, lit to the master's level */
-    end = vs.vu[4] * 768 / 1000;
-    for (x = 0; x <= 768; x += 6) {
-        uint32_t a = (uint32_t)(384 + x) & 1023u;
-        vis_ellipse(120 + ((icos(a) * 99) >> 15), 112 + ((isin(a) * 99) >> 15), 5, 5, x <= end && vs.vu[4] ? C_WHITE : te_gray(RGB(40, 40, 46)));
-    }
-    /* the mast */
-    ROT(1443, 627, 0); ROT(1571, 627, 1); ROT(1571, 2507, 2); ROT(1443, 2507, 3);
-    vis_poly(px, py, 4, C_WHITE);
-    /* the sail: each band dim, then lit to its track's level */
-    for (i = 0; i < 4u; i++) {
-        int32_t g = 256 * (250 + 750 * vs.vu[i] / 1000) / 1000, xr0 = 1659 + (BAND[i][2] - 1659) * g / 256,
-                xr1 = 1659 + (BAND[i][3] - 1659) * g / 256;
-        uint16_t col = vs.flash[i] ? mix565(TE_COL[i], C_WHITE, vs.flash[i] * 13) : TE_COL[i];
-        ROT(1659, BAND[i][0], 0); ROT(BAND[i][2], BAND[i][0], 1); ROT(BAND[i][3], BAND[i][1], 2); ROT(1659, BAND[i][1], 3);
-        vis_poly(px, py, 4, DIMC[i]);
-        ROT(1659, BAND[i][0], 0); ROT(xr0, BAND[i][0], 1); ROT(xr1, BAND[i][1], 2); ROT(1659, BAND[i][1], 3);
-        vis_poly(px, py, 4, col);
-    }
-    /* the hull */
-    ROT(62 * 16, 2635, 0); ROT(178 * 16, 2635, 1); ROT(170 * 16, 2811, 2); ROT(70 * 16, 2811, 3);
-    vis_poly(px, py, 4, C_WHITE);
-#undef ROT
-    /* the sea: the master's wave */
-    for (x = 0; x < 240; x++) {
-        int32_t s = x ? (vis_l[x - 1] + 2 * vis_l[x] + vis_l[x + 1]) / 4 : vis_l[0];   /* (smoothed: a sea, not a hiss) */
-        int32_t y = 182 + s * 5 / sc + ((isin((uint32_t)(x * 9) + bq) * 3) >> 15);
-        cv_rect(x, y, 1, 240 - y, RGB(12, 34, 76));
-        cv_rect(x, y, 1, 2, TE_COL[0]);
+    uint32_t t, j;
+    for (t = 4u; t-- > 0u;) {
+        const uint8_t *q = &vis_lj[0][0][0] + t * 384u;
+        uint16_t hi = vs.flash[t] ? mix565(TE_COL[t], C_WHITE, vs.flash[t] * 20) : TE_COL[t];
+        for (j = 0; j < 128u; j++) {
+            const uint8_t *p0 = q + j * 3u, *p1 = q + ((j + 1u) & 127u) * 3u;
+            uint32_t near = p0[2] > p1[2] ? p0[2] : p1[2];
+            uint16_t c = mix565(TE_DIM[t], hi, (int32_t)near);
+            if (near > 128u)                        /* the near side: 2 px */
+                vis_thick(p0[0], p0[1], p1[0], p1[1], c);
+            else
+                cv_line(p0[0], p0[1], p1[0], p1[1], c);
+        }
     }
 }
 
@@ -625,7 +616,7 @@ static void vis_draw(void)
         case 8: vis_bounce(); break;
         case 9: vis_orbit(); break;
         case 10: vis_wires(); break;
-        default: vis_sloop(); break;
+        default: vis_lissa3d(); break;
         }
         if (!pass && (vis_name_t || ui.msg_t)) {    /* the style's name a second (or a message) */
             char n[8];
