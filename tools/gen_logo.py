@@ -195,7 +195,18 @@ def splash_header(path):
         cols = [BLACK] + sorted(set(zip(*[iter(im.tobytes())] * 3)) - {BLACK})
         assert len(cols) <= 16, f"{SPLASH_PNG.name}: {len(cols)} colours, 16 at most (black one of them)"
         cols += [BLACK] * (16 - len(cols))
+        # the boot animation (splash.c): which of the four waves a colour belongs to (1 .. 4; 0: white and greys)
+        waves = [(46, 230, 214), (139, 92, 255), (255, 79, 163), (255, 178, 36)]
+
+        def grp(c):
+            if max(c) - min(c) < 24:
+                return 0
+            m = max(c)
+            return 1 + min(range(4), key=lambda i: sum((c[j] * 255 // m - waves[i][j] * 255 // max(waves[i])) ** 2
+                                                       for j in range(3)))
+        anim = [grp(c) for c in cols]
     else:
+        anim = None
         im = render("v", SPLASH_W, SPLASH_H, SPLASH_K)
         # a fixed palette: black, and each logo colour at 1/3, 2/3 and full (the anti-aliased edges)
         cols = [BLACK]
@@ -224,6 +235,9 @@ def splash_header(path):
     for k in range(0, len(rle), 24):
         L.append("    " + ", ".join(str(b) for b in rle[k:k + 24]) + ",")
     L.append("};")
+    if anim:
+        L += ["#define SLOOP_SPLASH_ANIM 1",
+              "static const uint8_t SLOOP_SPLASH_GRP[16] = {" + ", ".join(str(g) for g in anim) + "};"]
     Path(path).write_text("\n".join(L) + "\n")
     print(f"logo: splash {SPLASH_W}x{SPLASH_H}, {len(rle)} B RLE -> {path}")
 
