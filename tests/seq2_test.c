@@ -512,6 +512,125 @@ static void t_chordtype(void)                        /* P_CHORD = TYPE: chord-ty
     trk[0].p[P_CHORD] = 0;
     #undef CT_NAME
 }
+static void t_playmodes(void)                        /* POLYCHORD: the play modes in P_STRUM (voice.c perf_mode) */
+{
+    uint8_t c[16];
+    char b[12];
+    const char *u;
+    uint32_t n, k, v, first[2][3];
+    double sb = (double)FS * 60.0 / 120.0 / 4.0 / CTL;   /* blocks a 1/16 at 120 */
+    #define MS(x) ((uint32_t)((x) * 0.001 * FS / CTL) + 2u)
+    reset(120);
+    song.sel = 0;
+    song.octave = 0;
+    trk[0].p[P_VOICE] = 0;
+    trk[0].p[P_ROOT] = 0;
+    trk[0].p[P_SCALE] = 1;
+    trk[0].p[P_CHORD] = 1;                           /* TRIAD: C4 = C E G */
+    trk[0].p[P_VLEAD] = 0;
+    trk[0].p[P_AMODE] = 0;
+    check(perf_mode(0, &v) == PF_OFF && perf_mode(20, &v) == PF_STRUM && v == 20u && perf_mode(-60, &v) == PF_STRUM && v == 60u &&
+          perf_mode(61, &v) == PF_STRUM2 && v == 1u && perf_mode(-120, &v) == PF_STRUM2 && v == 60u &&
+          perf_mode(140, &v) == PF_SLOP && v == 20u && perf_mode(190, &v) == PF_HARP && v == 10u &&
+          perf_mode(241, &v) == PF_PAT && v == 0u && perf_mode(248, &v) == PF_PAT && v == 7u,
+          "play modes: STRUM 1..60, STRUM2 61..120, SLOP 121..180, HARP 181..240, PATTERN 241..248");
+    param_format(&TP[P_STRUM], 20, b, &u);
+    n = !strcmp(b, "20");
+    param_format(&TP[P_STRUM], 85, b, &u);
+    n &= !strcmp(b, "2X25") && !strcmp(u, "ms");
+    param_format(&TP[P_STRUM], -190, b, &u);
+    n &= !strcmp(b, "HP-10");
+    param_format(&TP[P_STRUM], 243, b, &u);
+    n &= !strcmp(b, "PAT3") && !*u;
+    check(n, "play modes: shown as 20, 2X25 ms, HP-10 ms, PAT3");
+    /* STRUM2 20 ms: C E G, then C E G an octave up, 20 ms apart */
+    trk[0].p[P_STRUM] = 80;
+    fm1_in.notes = 1u << 7; run_block();
+    n = gated(&trk[0], c);
+    check(n == 1u && c[0] == 60, "STRUM2 20: the lowest note at once");
+    for (k = 0; k < MS(20 * 5); k++) run_block();
+    n = gated(&trk[0], c);
+    check(n == 6u && c[0] == 60 && c[2] == 67 && c[3] == 72 && c[5] == 79, "STRUM2 20: 100 ms on, the chord and its octave (six notes)");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    check(gated(&trk[0], c) == 0u, "STRUM2: the key let go: the octave above ends too");
+    trk[0].p[P_STRUM] = -80;                          /* from the top down */
+    fm1_in.notes = 1u << 7; run_block();
+    n = gated(&trk[0], c);
+    check(n == 1u && c[0] == 79, "STRUM2 -20: the highest note of the upper octave first");
+    fm1_in.notes = 0; run_block();
+    for (k = 0; k < MS(200); k++) run_block();
+    check(gated(&trk[0], c) == 0u, "STRUM2: let go before the notes start: none starts (no hanging note)");
+    /* HARP 10 ms: three octaves */
+    trk[0].p[P_STRUM] = 190;
+    fm1_in.notes = 1u << 7; run_block();
+    for (k = 0; k < MS(10 * 9); k++) run_block();
+    n = gated(&trk[0], c);
+    check(n >= 7u && c[n - 1u] == 91, "HARP 10: 90 ms on, up to the third octave's G (the voices there are)");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    check(gated(&trk[0], c) == 0u, "HARP: the key let go: every octave ends");
+    /* SLOP 30 ms: the same timing every time */
+    trk[0].p[P_STRUM] = 150;
+    for (v = 0; v < 2u; v++) {
+        uint32_t seen = 0;
+        first[v][0] = first[v][1] = first[v][2] = 0;
+        fm1_in.notes = 1u << 7;
+        for (k = 0; k < MS(150); k++) {
+            run_block();
+            n = gated(&trk[0], c);
+            for (; seen < n && seen < 3u; seen++)
+                first[v][seen] = k;
+        }
+        keys(0);
+        for (k = 0; k < 20u; k++) run_block();
+    }
+    check(first[0][1] && first[0][2] > first[0][1] && !memcmp(first[0], first[1], sizeof first[0]) &&
+          first[0][1] != MS(30) - 2u + 1u,
+          "SLOP 30: three notes, off the even 30 ms, the same blocks both times");
+    /* PATTERN 1 (1/8s): the chord again every other 1/16, let go between */
+    trk[0].p[P_STRUM] = 241;
+    fm1_in.notes = 1u << 7; run_block();
+    check(gated(&trk[0], c) == 3u, "PATTERN: the chord at once");
+    for (k = 0; k < (uint32_t)(0.75 * sb); k++) run_block();
+    check(gated(&trk[0], c) == 0u, "PATTERN 1: let go half a step on");
+    for (k = 0; k < (uint32_t)(0.75 * sb); k++) run_block();
+    check(gated(&trk[0], c) == 0u, "PATTERN 1: nothing on the second 1/16");
+    for (k = 0; k < (uint32_t)(0.75 * sb); k++) run_block();
+    check(gated(&trk[0], c) == 3u, "PATTERN 1: the chord again on the third 1/16");
+    keys(0);
+    for (k = 0; k < (uint32_t)(4.0 * sb); k++) {
+        run_block();
+        n = gated(&trk[0], c);
+        if (n) break;
+    }
+    check(n == 0u, "PATTERN: the key let go: it stops (nothing for four more steps)");
+    {   /* recorded with STRUM2: the step keeps the chord's three notes, not the octave above */
+        uint32_t into, slen, i, got = 0, more = 0;
+        trk[0].p[P_STRUM] = 80;
+        song.rec = 1u << 0;
+        transport_req = 1;
+        run_block();
+        while (trk_grid(&trk[0], &into, &slen) != 4u) run_block();
+        keys(1u << 7);
+        for (k = 0; k < 30u; k++) run_block();
+        keys(0);
+        for (k = 0; k < 30u; k++) run_block();
+        transport_req = 2; run_block();
+        song.rec = 0;
+        for (i = 0; i < NSTEP; i++)
+            if (trk[0].step[i].time == ST_NOTE) {
+                got += trk[0].step[i].n == 3u;
+                more += trk[0].step[i].n != 3u;
+            }
+        check(got == 1u && !more, "STRUM2 recorded: one step, the chord's three notes only");
+    }
+    for (k = 0; k < 40u; k++) run_block();
+    reset(120);
+    trk[0].p[P_STRUM] = 0;
+    trk[0].p[P_CHORD] = 0;
+    #undef MS
+}
 static void t_chordplus(void)
 {
     uint8_t c[8];
@@ -2293,6 +2412,7 @@ int main(void)
     t_mute();
     t_chordplus();
     t_chordtype();
+    t_playmodes();
     printf("seq2: %s\n", fails ? "FAILED" : "all checks ok");
     return fails;
 }

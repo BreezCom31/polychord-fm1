@@ -191,7 +191,7 @@ static void t_fuzz(uint32_t nframes)
             fm1_in.notes = 0;
         } else if (r < 49) {
             uint32_t t = rn(NPART);
-            trk[t].p[P_STRUM] = (int16_t)((int)rn(121) - 60); strums++;
+            trk[t].p[P_STRUM] = (int16_t)((int)rn(489) - 240); strums++;   /* (POLYCHORD: the play modes too) */
         } else if (r < 50) {
             trk[rn(NPART)].p[P_VLEAD] = (int16_t)rn(2);
         } else if (r < 53) {
