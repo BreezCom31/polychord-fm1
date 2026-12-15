@@ -1,3 +1,28 @@
+# POLYCHORD (a fork of SLOOP 2.8.5)
+
+POLYCHORD is a modified version of [SLOOP](https://github.com/isod89/sloop-fm1) 2.8.5 for the M-VAVE FM-1, changed
+from December 2026. SLOOP is by isod89 and is based on [Felucca](https://github.com/hugelton/Felucca) by Leo Kuroshita /
+Hügelton Instruments. Same licence: GPL-3.0-only for the code; the assets keep their own terms (see
+[LICENSING.md](LICENSING.md)). It is not affiliated with M-VAVE, with the SLOOP or Felucca authors, or with
+Telepathic Instruments, whose Orchid inspired the chord layout.
+
+What POLYCHORD changes:
+
+- **CHORD = TYPE**: the lower octave picks the chord type (major, minor, sus2, sus4, dim, aug, power, m7b5) and its
+  extensions (6, 7, maj7, add9); the keys above play the root. The chord's name shows on the screen.
+- **SEL 2**: TRANSP, VLEAD, **VOICE** (the voicing, -6 .. +6), **NOTES** (how many notes a chord sounds, up to 8).
+- **SEL 3**: **MODE** (OFF, UP, DOWN, RANDOM, PATTERN 1-8) and **TIME** (10 .. 600 ms between the notes).
+- Going from one chord to the next with the keys overlapping, the notes they share ring on.
+- Visualiser style 12 is **SCOPE 3D**; a POLY colour theme (the default); a POLYCHORD boot animation.
+- Nothing in the saved formats changed: the new settings live inside SLOOP's STRUM and VLEAD values.
+
+This is an unofficial build with no warranty. Flashing firmware can leave an FM-1 unable to start; read SLOOP's
+"Rescue" section first. Build it as SLOOP is built ([BUILDING.md](BUILDING.md)); the package keeps the identity
+`FM-1_900`. Everything below is SLOOP's own README, and its links (the browser installer, the editor) are SLOOP's,
+not POLYCHORD's.
+
+---
+
 <p align="center"><img src="assets/logo/sloop-logo.png" alt="SLOOP" width="420"></p>
 
 <p align="center"><b>A live groovebox firmware for the M-VAVE FM-1 — for any style.</b><br>
