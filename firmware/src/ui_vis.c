@@ -3,14 +3,14 @@
  * any page closes it; SELECT steps through the twelve styles (the name shows a second); a layer held shows
  * its screen as ever, then the visualiser comes back. The keys, PLAY and REC work as always.
  *   1 OSCILLOSCOPE  2 SPECTRUM  3 SPECTROGRAM  4 LISSAJOUS  5 VU METERS  6 CIRCLE
- *   7 TAPE  8 LCD  9 BOUNCE  10 ORBIT  11 WIRES  12 LISSAJOUS 3D (POLYCHORD: a turning figure a track, from its note)
+ *   7 TAPE  8 LCD  9 BOUNCE  10 ORBIT  11 WIRES  12 SCOPE 3D (POLYCHORD: the sound itself as a turning 3D figure)
  * It reads what the audio already leaves for the UI: the scope buffers (audio.c, the mix at 22 kHz, left and
  * right, as if MASTER were all the way up: the picture does not follow the volume knob, even at 0), the tracks' peaks (fx.c / drums.c, as the TRACKS meters read them), the notes that started
  * (voice.c vis_hit) and the transport clock. Everything is drawn in the main loop, every other frame, in two
  * bands of 120 rows (the canvas holds 124): no cost to the audio. */
 #define VIS_N 12u
 static const char *const VIS_NAME[VIS_N] = {"OSCILLOSCOPE", "SPECTRUM", "SPECTROGRAM", "LISSAJOUS", "VU METERS",
-                                            "CIRCLE", "TAPE", "LCD", "BOUNCE", "ORBIT", "WIRES", "LISSAJOUS 3D"};
+                                            "CIRCLE", "TAPE", "LCD", "BOUNCE", "ORBIT", "WIRES", "SCOPE 3D"};
 /* vis_on, vis_shown_last, vis_name_t: ui_draw.c; vis_style: panel.c (kept with the settings) */
 #define VIS_FFT 512u
 #define VIS_SG_W 48u                                /* spectrogram: 48 columns of 5 px, 72 rows of 3 px */
@@ -33,6 +33,7 @@ static struct {
     uint8_t wn[4];                                  /* its wave count (from the note) */
     uint32_t free_q8, last_ms, wph;                 /* beats (1/256) when stopped; the wires' phase */
     uint8_t lj_n;
+    uint16_t tau, ang;                              /* SCOPE 3D: the delay (1/16 samples), the turn */
 } vs;
 /* the spectrum's 32 bands: bins of the 512-point FFT at 22 050 Hz (43 Hz each), 40 Hz .. 10 kHz */
 static const uint8_t VIS_EDGE[33] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 25, 29, 35,
@@ -206,6 +207,17 @@ static void vis_bands(int16_t *out)
     }
 }
 
+/* SCOPE 3D: a point (Q15 a side) turned by vs.ang, tilted 20 degrees, in perspective: x, y on the screen, how near */
+static void vis_proj(int32_t x, int32_t y, int32_t z, int32_t *o)
+{
+    int32_t sn = isin(vs.ang), cs = icos(vs.ang);
+    int32_t xr = (x * cs + z * sn) >> 15, zr = (z * cs - x * sn) >> 15;
+    int32_t yt = (y * 30784 - zr * 11207) >> 15, zt = (y * 11207 + zr * 30784) >> 15;
+    int32_t k = (84 << 17) / (131072 + zt);                                               /* nearer: larger */
+    o[0] = clamp(120 + ((xr * k) >> 15), 0, 239);
+    o[1] = clamp(120 - ((yt * k) >> 15), 0, 239);
+    o[2] = clamp(128 - (zt >> 8), 0, 255);
+}
 static void vis_update(void)
 {
     uint32_t i, w, hit, now = fm1_ms;
@@ -328,22 +340,42 @@ static void vis_update(void)
             }
         }
         break;
-    case 11: {                                      /* LISSAJOUS 3D: each track's figure, turned and projected */
-        uint32_t bq = vis_beat_q8(), t, j;
-        int32_t sn = isin(bq >> 2), cs = icos(bq >> 2);          /* a turn every 16 beats */
-        for (t = 0; t < 4u; t++) {
-            uint8_t *q = &vis_lj[0][0][0] + t * 384u;            /* 128 points: x, y, how near (0 .. 255) */
-            uint32_t n = vs.wn[t] ? vs.wn[t] : t + 2u, a = 1u + n % 4u, c = 1u + n % 3u, ph = (vs.wph >> 2) + t * 200u;
-            int32_t rad = 44 + 9 * (3 - (int32_t)t) + vs.wamp[t] * 16 / 1000;
-            for (j = 0; j < 128u; j++) {
-                int32_t x = isin(a * j * 8u + ph), y = isin((a + 1u) * j * 8u), z = isin(c * j * 8u + (ph >> 1));
-                int32_t xr = (x * cs + z * sn) >> 15, zr = (z * cs - x * sn) >> 15;
-                int32_t yt = (y * 30784 - zr * 11207) >> 15, zt = (y * 11207 + zr * 30784) >> 15;   /* tilted 20 deg */
-                int32_t k = (rad << 17) / (131072 + zt);                                          /* nearer: larger */
-                q[j * 3u] = (uint8_t)clamp(120 + ((xr * k) >> 15), 0, 239);
-                q[j * 3u + 1u] = (uint8_t)clamp(120 - ((yt * k) >> 15), 0, 239);
-                q[j * 3u + 2u] = (uint8_t)clamp(128 - (zt >> 8), 0, 255);
+    case 11: {                                      /* SCOPE 3D: the wave against itself a quarter and a half
+                                                     * period earlier (x, y, z): a pure tone is a ring, a rich
+                                                     * one a knot, a chord a moving tangle. Two frames kept */
+        uint32_t i0 = 1, i1, j, tau = clamp(vs.tau >> 4, 2, 64), w = tau / 2u + 1u;
+        int32_t sc, m = 0, sum = 0;
+        int16_t *sm = vis_re;                       /* (the FFT's, free in this style) the wave smoothed over an
+                                                     * eighth of a period: the figure's lines, not its fuzz */
+        uint8_t *q;
+        for (i = 0; i < VIS_FFT; i++) {
+            sum += vis_l[i] - (i >= w ? vis_l[i - w] : 0);
+            sm[i] = (int16_t)(sum / (int32_t)w);
+            if (sm[i] > m) m = sm[i];
+            if (-sm[i] > m) m = -sm[i];
+        }
+        if (m < 300) m = 300;                       /* it fills the cube whatever the level, down to near silence */
+        vs.ljscale = m > vs.ljscale ? m : vs.ljscale + (m - vs.ljscale) / 2;
+        sc = vs.ljscale > 0 ? vs.ljscale : 1;
+        for (i = 1; i < 120u; i++)                  /* from a rising zero crossing: the figure stands still */
+            if (sm[i - 1u] < 0 && sm[i] >= 0) {
+                i0 = i;
+                break;
             }
+        for (i1 = i0 + 4u; i1 < i0 + 256u && !(sm[i1 - 1u] < 0 && sm[i1] >= 0); i1++)
+            ;
+        vs.tau = (uint16_t)(vs.tau + ((int32_t)((i1 - i0) * 4u) - (int32_t)vs.tau) / 4);   /* a quarter period */
+        vs.ang = (uint16_t)(vis_beat_q8() >> 2);    /* a turn every 16 beats */
+        vs.lj_n ^= 1u;
+        q = &vis_lj[0][0][0] + (vs.lj_n & 1u) * 768u;
+        for (j = 0; j < 256u; j++) {
+            uint32_t n = i0 + 2u * tau + j;
+            int32_t o[3];
+            vis_proj(clamp(sm[n] * 21000 / sc, -24000, 24000), clamp(sm[n - tau] * 21000 / sc, -24000, 24000),
+                     clamp(sm[n - 2u * tau] * 21000 / sc, -24000, 24000), o);
+            q[j * 3u] = (uint8_t)o[0];
+            q[j * 3u + 1u] = (uint8_t)o[1];
+            q[j * 3u + 2u] = (uint8_t)o[2];
         }
         break;
     }
@@ -569,25 +601,40 @@ static void vis_wires(void)
         cv_text(10, y0 - 22, &FONT_S, lab, TE_COL[i]);
     }
 }
-/* LISSAJOUS 3D (POLYCHORD): four figures in space, a track each in its colour, turning with the beat. A figure's
- * knot comes from the last note its track played (vs.wn), it swells with the track's level and drifts as a
- * detuned pair does; the near side bright, the far side dim; a note flashes it. Points: vis_update (vis_lj) */
-static void vis_lissa3d(void)
+/* SCOPE 3D (POLYCHORD): an XY scope with a third axis, turning with the beat inside a wire cube. The beam is the
+ * sound itself (vis_update, vis_lj): brighter where it moves slowly, as a tube's is, cyan near and violet far, a
+ * glow round it, the frame before left behind it in pink; the cube lights on the kick */
+static void vis_scope3d(void)
 {
-    uint32_t t, j;
-    for (t = 4u; t-- > 0u;) {
-        const uint8_t *q = &vis_lj[0][0][0] + t * 384u;
-        uint16_t hi = vs.flash[t] ? mix565(TE_COL[t], C_WHITE, vs.flash[t] * 20) : TE_COL[t];
-        for (j = 0; j < 128u; j++) {
-            const uint8_t *p0 = q + j * 3u, *p1 = q + ((j + 1u) & 127u) * 3u;
-            uint32_t near = p0[2] > p1[2] ? p0[2] : p1[2];
-            uint16_t c = mix565(TE_DIM[t], hi, (int32_t)near);
-            if (near > 128u)                        /* the near side: 2 px */
+    uint32_t i, j, pass;
+    const uint8_t *q = &vis_lj[0][0][0] + (vs.lj_n & 1u) * 768u, *old = &vis_lj[0][0][0] + (~vs.lj_n & 1u) * 768u;
+    int32_t c8[8][3];
+    uint16_t cube = mix565(TE_DIM[1], TE_COL[1], vs.kick);
+    for (i = 0; i < 8u; i++)
+        vis_proj(i & 1u ? 20000 : -20000, i & 2u ? 20000 : -20000, i & 4u ? 20000 : -20000, c8[i]);
+    for (i = 0; i < 8u; i++)
+        for (j = 1; j < 8u; j <<= 1)
+            if (!(i & j))
+                cv_line(c8[i][0], c8[i][1], c8[i | j][0], c8[i | j][1], cube);
+    for (j = 0; j < 255u; j++)                      /* the frame before */
+        cv_line(old[j * 3u], old[j * 3u + 1u], old[j * 3u + 3u], old[j * 3u + 4u], TE_DIM[2]);
+    for (pass = 0; pass < 2u; pass++)               /* the glow under, then the beam */
+        for (j = 0; j < 255u; j++) {
+            const uint8_t *p0 = q + j * 3u, *p1 = p0 + 3u;
+            int32_t dx = p1[0] - p0[0], dy = p1[1] - p0[1], len = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+            uint16_t c = mix565(TE_COL[1], TE_COL[0], (p0[2] + p1[2]) >> 1);
+            if (!pass) {
+                c = mix565(C_BLACK, c, clamp(110 - len * 3, 30, 110));
+                cv_line(p0[0], p0[1] - 1, p1[0], p1[1] - 1, c);
+                cv_line(p0[0], p0[1] + 2, p1[0], p1[1] + 2, c);
+                cv_line(p0[0] - 1, p0[1], p1[0] - 1, p1[1], c);
+                cv_line(p0[0] + 2, p0[1], p1[0] + 2, p1[1], c);
+            } else {
+                c = len < 4 ? mix565(c, C_WHITE, 180 - len * 40) : mix565(C_BLACK, c, clamp(300 - len * 6, 120, 256));
                 vis_thick(p0[0], p0[1], p1[0], p1[1], c);
-            else
-                cv_line(p0[0], p0[1], p1[0], p1[1], c);
+                cv_line(p0[0] + 1, p0[1], p1[0] + 1, p1[1], c);
+            }
         }
-    }
 }
 
 /* the visualiser, every other frame: the update, then both bands */
@@ -616,7 +663,7 @@ static void vis_draw(void)
         case 8: vis_bounce(); break;
         case 9: vis_orbit(); break;
         case 10: vis_wires(); break;
-        default: vis_lissa3d(); break;
+        default: vis_scope3d(); break;
         }
         if (!pass && (vis_name_t || ui.msg_t)) {    /* the style's name a second (or a message) */
             char n[8];
