@@ -858,13 +858,13 @@ int main(int argc, char **argv)
             check(ok, "theme (2.7): checked (CRC, the strongest step and the accent standing out from the background, a "
                       "printable name); a first-beta THM1 taken with an accent");
             ui.menu = 1; ui.menu_sel = MI_COLOR; ui.force = 1; frame();
-            settings.palette = 4; theme_on = 0; palette_set(4);
+            settings.palette = NPALETTES - 1u; theme_on = 0; palette_set(settings.palette);
             encs[panel.enc[EN_K1]] = 1; frame();      /* no theme: MONO -> GREEN, as ever */
             ok = settings.palette == 0u && !theme_on;
-            settings.palette = 4; palette_set(4);
+            settings.palette = NPALETTES - 1u; palette_set(settings.palette);
             theme = th; theme_valid = 1;
             encs[panel.enc[EN_K1]] = 1; frame();      /* MONO -> SUNSET */
-            ok &= theme_on && settings.palette == 4u && pal[0] == th.c[0] && pal[4] == th.c[4] && C_BLACK == th.bg &&
+            ok &= theme_on && settings.palette == NPALETTES - 1u && pal[0] == th.c[0] && pal[4] == th.c[4] && C_BLACK == th.bg &&
                   TE_COL[0] == th.trk[0] && TE_COL[3] == th.trk[3] && TE_MID[1] == rgb565_scale(th.trk[1], 2, 3) &&
                   (lights_word() >> 30 & 1u) && !strcmp(mi_value(MI_COLOR, &(uint16_t){0}), "SUNSET") && C_WHITE == th.hi;
             ui.force = 1; frame(); ppm("menu-theme");
@@ -894,7 +894,7 @@ int main(int argc, char **argv)
             lights_from_word(lights_word());
             ok &= theme_on == 1u;
             encs[panel.enc[EN_K1]] = 1; frame();      /* SUNSET -> GREEN */
-            ok &= !theme_on && settings.palette == 0u && pal[4] == PALETTES[0].c[4] && TE_COL[0] == TE_COL_DEF[0] && C_BLACK == 0u &&
+            ok &= !theme_on && settings.palette == 0u && pal[4] == PALETTES[0].c[4] && TE_COL[0] == TE_COL_DEF[0] && C_BLACK == PALETTES[0].bg &&
                   C_WHITE == 0xFFFFu &&
                   TE_DIM[2] == TE_DIM_DEF[2];
             encs[panel.enc[EN_K1]] = -1; frame();     /* back: SUNSET */

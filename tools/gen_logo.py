@@ -183,12 +183,24 @@ def rgb565(c):
     return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
 
 
+# POLYCHORD: the splash is a picture (tools/polychord_splash.py draws it, with cairo; the build needs Pillow only):
+# 240 x 188, black + at most 15 colours. Without the file: the SLOOP sail, as before.
+SPLASH_PNG = Path(__file__).resolve().parent.parent / "assets/logo/polychord-splash.png"
+
+
 def splash_header(path):
-    im = render("v", SPLASH_W, SPLASH_H, SPLASH_K)
-    # a fixed palette: black, and each logo colour at 1/3, 2/3 and full (the anti-aliased edges)
-    cols = [BLACK]
-    for c in (WHITE, BLUE, GREEN, YELLOW, ORANGE):
-        cols += [tuple(round(v * f) for v in c) for f in (1 / 3, 2 / 3, 1.0)]
+    if SPLASH_PNG.exists():
+        im = Image.open(SPLASH_PNG).convert("RGB")
+        assert im.size == (SPLASH_W, SPLASH_H), f"{SPLASH_PNG.name}: {im.size}, want {SPLASH_W}x{SPLASH_H}"
+        cols = [BLACK] + sorted(set(zip(*[iter(im.tobytes())] * 3)) - {BLACK})
+        assert len(cols) <= 16, f"{SPLASH_PNG.name}: {len(cols)} colours, 16 at most (black one of them)"
+        cols += [BLACK] * (16 - len(cols))
+    else:
+        im = render("v", SPLASH_W, SPLASH_H, SPLASH_K)
+        # a fixed palette: black, and each logo colour at 1/3, 2/3 and full (the anti-aliased edges)
+        cols = [BLACK]
+        for c in (WHITE, BLUE, GREEN, YELLOW, ORANGE):
+            cols += [tuple(round(v * f) for v in c) for f in (1 / 3, 2 / 3, 1.0)]
     src = im.tobytes()
     px = []
     cache = {}

@@ -11,14 +11,14 @@
 #if FELUCCA_LOGO_TEXT
 UI_SMALL static void sloop_logo_draw(uint32_t y0)
 {
-    static const char L[5] = {'S', 'L', 'O', 'O', 'P'};
-    uint32_t i, w = text_w(&FONT_L, "SLOOP"), k = w * 3u <= 232u ? 3u : 2u, h = 32u, off, y, x;
+    static const char L[9] = {'P', 'O', 'L', 'Y', 'C', 'H', 'O', 'R', 'D'};
+    uint32_t i, w = text_w(&FONT_L, "POLYCHORD"), k = w * 3u <= 232u ? 3u : w * 2u <= 240u ? 2u : 1u, h = 32u, off, y, x;
     int32_t px = 0;
     char c[2] = {0, 0};
     cv_begin(240, h * k, C_BLACK);
-    for (i = 0; i < 5u; i++) {                          /* small, at the top left: S white, L O O P the tracks' colours */
+    for (i = 0; i < 9u; i++) {                          /* small, at the top left: POLY white, CHORD the tracks' colours */
         c[0] = L[i];
-        px = cv_text(px, 0, &FONT_L, c, i ? TE_COL_DEF[i - 1u] : C_WHITE);
+        px = cv_text(px, 0, &FONT_L, c, i >= 4u ? TE_COL_DEF[(i - 4u) % 4u] : C_WHITE);
     }
     off = (240u - w * k) / 2u;
     for (y = h * k; y-- > 0;)                           /* then k times as big, in place (from the end: nothing read is
@@ -57,10 +57,13 @@ UI_SMALL static void sloop_splash(void)
     lcd_fill(0, 0, 240, 240, C_BLACK);
     sloop_logo_draw(10);
     const char *v = FELUCCA_VERSION;
-    if (v[0] == 'S' && v[1] == 'L' && v[5] == ' ')
-        v += 6;                                         /* "SLOOP 1.0" -> "1.0" under the wordmark */
+    if (v[0] == 'P' && v[1] == 'O' && v[9] == ' ')
+        v += 10;                                        /* "POLYCHORD 0.1" -> "0.1" under the wordmark */
+    char b[24] = "v";
+    str_cpy(b + 1, v, 12);
+    str_cpy(b + str_len(b), " - FM-1", 8);              /* "v0.1 - FM-1" */
     cv_begin(240, 36, C_BLACK);
-    cv_text(120 - text_w(&FONT_S, v) / 2, 0, &FONT_S, v, RGB(196, 196, 204));
-    cv_text(120 - text_w(&FONT_S, "based on felucca") / 2, 18, &FONT_S, "based on felucca", RGB(96, 96, 104));
+    cv_text(120 - text_w(&FONT_S, b) / 2, 0, &FONT_S, b, RGB(196, 196, 204));
+    cv_text(120 - text_w(&FONT_S, "based on sloop + felucca") / 2, 18, &FONT_S, "based on sloop + felucca", RGB(96, 96, 104));
     cv_blit(0, 202);
 }

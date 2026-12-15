@@ -179,6 +179,7 @@ static void lk_push(uint32_t layer, uint32_t k, uint32_t down)
 }
 
 /* ------------------------------------------------------------- keys --- */
+#include "chord_type.h"                     /* P_CHORD = TYPE: chord-type keys + chromatic roots */
 /* the keys of track t play through its scale (kb_pitch): not the drum track, not the GM kit, not SLICE (their own maps) */
 static int kb_scaled(const track_t *t)
 {
@@ -201,6 +202,9 @@ static uint32_t kb_pitch(const track_t *t, uint32_t k, int32_t oct)
 {
     static const int8_t DEGREE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
     int32_t n = 53 + (int32_t)k;
+    if (t->p[P_CHORD] == CH_TYPE)                /* TYPE: the bottom octave is the chord-type keys (silent), the
+                                                  * keys above play every note (the roots, no scale) */
+        return k < 12u ? KB_SILENT : (uint32_t)clamp(n + 12 * oct + t->p[P_TRANS], 0, 127);
     if (t->p[P_QUANT] == 1 && !t->p[P_CHORD]) {  /* SNAP: every key, rounded down to the scale (the old ON) */
         uint32_t mask = scale_mask(t), guard = 12;
         n += 12 * oct + t->p[P_TRANS];
@@ -261,8 +265,12 @@ static const int8_t CHORD_DEG[6][4] = {
 };
 static uint32_t chord_notes(const track_t *t, uint32_t n, uint8_t *c)
 {
-    uint32_t type = (uint32_t)clamp(t->p[P_CHORD], 0, 5), mask = t->p[P_SCALE] ? scale_mask(t) : SCALE_MASK[2];
+    uint32_t type = (uint32_t)clamp(t->p[P_CHORD], 0, CH_TYPE), mask = t->p[P_SCALE] ? scale_mask(t) : SCALE_MASK[2];
     uint32_t k = 0, j;
+    if (type == CH_TYPE) {                              /* TYPE: the root (its chord is the type keys', below) */
+        c[0] = (uint8_t)n;
+        return 1;
+    }
     if (type == 5u) {
         static const uint8_t PW[3] = {0, 7, 12};
         for (j = 0; j < 3u; j++)
@@ -322,8 +330,13 @@ static void sort_notes(uint8_t *c, uint32_t n)
 /* the chord of white key n with the modifiers held, voiced (VLEAD); its notes (<= 4) into c[] */
 static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t *c)
 {
-    uint32_t k = chord_notes(t, n, c), j, type = (uint32_t)clamp(t->p[P_CHORD], 0, 5), part = trk_index(t);
-    if (type != 5u && k >= 2u && mods) {                /* (POWER: the inversion only) */
+    uint32_t k = chord_notes(t, n, c), j, type = (uint32_t)clamp(t->p[P_CHORD], 0, CH_TYPE), part = trk_index(t);
+    if (type == CH_TYPE) {                              /* TYPE: mods = the chord (CT_*) | its extensions << 4 */
+        k = chord_type_notes(n, mods & 15u, (mods >> 4) & 15u, c);
+        if (k < 2u)
+            return k;                                   /* (a root alone: a melody note, not voiced) */
+        mods = 0;
+    } else if (type != 5u && k >= 2u && mods) {                /* (POWER: the inversion only) */
         uint32_t third = scale_up(t, n, 2u);
         for (j = 0; j < k; j++) {
             if (c[j] == third && (mods & CM_SUS4))
@@ -381,7 +394,7 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
         if (bcost != 0x7FFFFFFF)
             memcpy(c, best, k);
     }
-    if ((mods & CM_INV) && k >= 2u && c[0] + 12u < 128u) {   /* an inversion: the lowest an octave up */
+    if (type != CH_TYPE && (mods & CM_INV) && k >= 2u && c[0] + 12u < 128u) {   /* an inversion: the lowest an octave up */
         c[0] = (uint8_t)(c[0] + 12u);
         sort_notes(c, k);
     }
@@ -2115,10 +2128,51 @@ static uint32_t key_lvl(void)
     return (b & dyn_bit[0]) ? LV_GHOST : (b & dyn_bit[1]) ? LV_HARD : LV_NORM;
 }
 
-/* CHORD+: the modifiers held (the black keys down in chord mode) */
-static uint32_t chord_mods(void)
+/* TYPE: the chord keys and shortcuts in the order they went down (the last one still held is the chord; a shortcut held
+ * goes before any chord key), and
+ * the chord the keys hold now for the screen (ui_input.c): 0x8000 | root % 12 | CT_* << 4 | CX_* << 8, 0: none */
+static uint8_t ct_ord[8], ct_n, ct_key;
+static volatile uint16_t ct_now;
+static void ct_push(uint32_t k)
+{
+    uint32_t i, n = 0;
+    if (!(CT_KEY[(53u + k) % 12u] & 15u))
+        return;                                     /* (an extension: they all count) */
+    for (i = 0; i < ct_n; i++)
+        if (ct_ord[i] != k && kb_kind[ct_ord[i]] == KS_MOD)
+            ct_ord[n++] = ct_ord[i];
+    ct_ord[n++] = (uint8_t)k;
+    ct_n = (uint8_t)n;
+}
+static void ct_show(uint32_t k, uint32_t root, uint32_t mods)   /* key k plays root with mods (0: one note) */
+{
+    if (mods) {
+        ct_key = (uint8_t)(k + 1u);
+        ct_now = (uint16_t)(0x8000u | root % 12u | (mods & 255u) << 4);
+    } else if (ct_key == k + 1u) {
+        ct_key = 0;
+        ct_now = 0;
+    }
+}
+/* CHORD+: the modifiers held (the black keys down in chord mode); TYPE: the chord key | the extensions << 4 */
+static uint32_t chord_mods(const track_t *t)
 {
     uint32_t k, m = 0;
+    if (t->p[P_CHORD] == CH_TYPE) {
+        uint32_t type = CT_NONE;
+        for (k = 0; k < 12u; k++)
+            if (kb_kind[k] == KS_MOD)
+                m |= CT_KEY[(53u + k) % 12u] & 0xF0u;
+        for (k = ct_n; k-- > 0u;)                   /* the last one pressed; a shortcut before any chord key */
+            if (kb_kind[ct_ord[k]] == KS_MOD) {
+                uint32_t ty = CT_KEY[(53u + ct_ord[k]) % 12u] & 15u;
+                if (ty >= CT_POWER)
+                    return m | ty;
+                if (!type)
+                    type = ty;
+            }
+        return m | type;
+    }
     for (k = 0; k < 27u; k++)
         if (kb_kind[k] == KS_MOD)
             m |= chord_mod_of_key(k);
@@ -2128,8 +2182,8 @@ static uint32_t chord_mods(void)
  * the ones it gains start; the ones it keeps ring on) */
 static void chord_revoice(uint32_t sel)
 {
-    uint32_t k, i, j, mods = chord_mods(), mc = trk_midi_ch(sel);
     track_t *t = &trk[sel % NTRK];
+    uint32_t k, i, j, mods = chord_mods(t), mc = trk_midi_ch(sel);
     for (k = 0; k < 27u; k++) {
         uint8_t nw[4];
         uint32_t nn;
@@ -2165,6 +2219,8 @@ static void chord_revoice(uint32_t sel)
         }
         memcpy(kb_nt[k], nw, nn);
         kb_n[k] = (uint8_t)nn;
+        if (t->p[P_CHORD] == CH_TYPE)
+            ct_show(k, kb_root[k], mods);
     }
 }
 
@@ -2278,7 +2334,17 @@ static void key_down(uint32_t k)
     {
         uint32_t n = kb_map(t, k);
         if (n == KB_SILENT) {
-            if (t->p[P_CHORD] && layer == LY_PLAY && chord_mod_of_key(k)) {   /* CHORD+: a modifier key */
+            if (t->p[P_CHORD] == CH_TYPE) {             /* TYPE: a chord-type key */
+                if (layer != LY_PLAY || k >= 12u)
+                    return;
+                if (t->p[P_VOICE]) {                    /* (MONO / LEGATO: one note; said once, ui_input.c) */
+                    mono_hint = 1;
+                    return;
+                }
+                kb_kind[k] = KS_MOD;
+                ct_push(k);
+                chord_revoice(sel);
+            } else if (t->p[P_CHORD] && layer == LY_PLAY && chord_mod_of_key(k)) {   /* CHORD+: a modifier key */
                 kb_kind[k] = KS_MOD;
                 chord_revoice(sel);
             }
@@ -2295,7 +2361,10 @@ static void key_down(uint32_t k)
         kb_root[k] = (uint8_t)n;
         kb_oct[k] = (int8_t)song.octave;
         if (t->p[P_CHORD]) {
-            kb_n[k] = (uint8_t)chord_play_notes(t, n, chord_mods(), kb_nt[k]);   /* (the modifiers held, voiced) */
+            uint32_t mods = chord_mods(t);
+            kb_n[k] = (uint8_t)chord_play_notes(t, n, mods, kb_nt[k]);   /* (the modifiers held, voiced) */
+            if (t->p[P_CHORD] == CH_TYPE)
+                ct_show(k, n, mods);
         } else {
             kb_nt[k][0] = (uint8_t)n;
             kb_n[k] = 1;
@@ -2350,6 +2419,7 @@ static void key_up(uint32_t k)
                 roll_end(i);
         return;
     case KS_NOTE:
+        ct_show(k, 0, 0);                           /* (TYPE: its chord is no longer the one shown) */
         mc = trk_midi_ch(kb_trk[k] % NTRK);
         for (i = 0; i < kb_n[k]; i++) {
             uint32_t n = kb_nt[k][i];

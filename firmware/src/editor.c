@@ -697,7 +697,7 @@ UI_SMALL static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes b
         ed_live(a, na);
         break;
     case ED_INFO:
-        ed_str("FELUCCA " FELUCCA_VERSION, 24);
+        ed_str("FELUCCA " FELUCCA_BASE, 24);   /* (POLYCHORD: the SLOOP it is built on, ui.c) */
         ed_b(NENGINES);
         ed_b(P_COUNT);
         ed_b(G_COUNT);

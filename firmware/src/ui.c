@@ -3,7 +3,11 @@
 /* Felucca user interface. Four columns map to KNOB 1..4. Rendering is lazy:
  * every element remembers what it last drew and is redrawn only on change. */
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "SLOOP 2.8.5"  /* the beat machine firmware for the FM-1 (based on Felucca) */
+#define FELUCCA_VERSION "POLYCHORD 0.1"  /* the chord-key fork of SLOOP for the FM-1 (SLOOP is based on Felucca) */
+#endif
+#ifndef FELUCCA_BASE
+#define FELUCCA_BASE "SLOOP 2.8.5"     /* the SLOOP it is built on: what the web editor is told (editor.c INFO), so
+                                        * it treats the device as that SLOOP (its version gates backups) */
 #endif
 static void project_save(uint32_t slot);
 static void arrangement_save(void);

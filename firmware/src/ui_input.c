@@ -634,6 +634,18 @@ UI_SMALL static void midi_entry(void)                              /* (top of ui
         }
         mono_hint = 0;
     }
+    {   /* CHORD TYPE: the name of the chord the keys hold, in the top bar while it is held */
+        static uint16_t ct_said;
+        uint16_t c = ct_now;
+        char b[16];
+        if (c != ct_said) {
+            ct_said = c;
+            if (c)
+                ui_message(chord_type_name(c & 15u, (c >> 4) & 15u, (c >> 8) & 15u, b));
+        } else if (c && ui.msg_t && ui.msg_t < 8u) {
+            ui.msg_t = 8;
+        }
+    }
     track_t *t = TSEL;
     int on_page = mi_ok && song.seq_mode && cur_page()->scope == SC_STEP && !is_drum(t) && !song.rec && !rec_wait && !ft_on;
     int rec_arm = song.rec || rec_wait || ft_on;          /* (2.6) recording, armed or a free take: on which track */

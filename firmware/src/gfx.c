@@ -42,14 +42,16 @@ static uint16_t pal_hi = 0xFFFFu;        /* the accent: white unless a theme say
 typedef struct {
     const char *name;
     uint16_t c[5];
+    uint16_t bg;                     /* POLYCHORD: its background (0: black, as they all were) */
 } palette_t;
 static const palette_t PALETTES[] = {
     {"GREEN", {RGB(0, 40, 12), RGB(0, 84, 30), RGB(16, 140, 54), RGB(56, 200, 92), RGB(120, 255, 146)}},
     {"AMBER", {RGB(60, 26, 0), RGB(110, 50, 0), RGB(170, 82, 0), RGB(225, 120, 8), RGB(255, 166, 40)}},
     {"CYAN", {RGB(0, 30, 50), RGB(0, 62, 96), RGB(16, 112, 160), RGB(56, 172, 222), RGB(140, 222, 255)}},
     {"RED", {RGB(52, 8, 8), RGB(100, 18, 14), RGB(170, 36, 26), RGB(226, 64, 48), RGB(255, 112, 92)}},
+    {"POLY", {RGB(33, 28, 51), RGB(62, 55, 96), RGB(122, 114, 163), RGB(189, 182, 221), RGB(242, 240, 255)}, RGB(5, 4, 10)},
     {"MONO", {RGB(40, 40, 40), RGB(80, 80, 80), RGB(130, 130, 130), RGB(186, 186, 186), RGB(226, 226, 226)}},
-};
+};                                   /* (POLY, POLYCHORD's own, where MONO was: 4, the default; MONO after it) */
 #define NPALETTES (sizeof(PALETTES) / sizeof(PALETTES[0]))
 static uint16_t pal[5];
 #define C_LINE pal[0]                /* 1 rules, separators */
@@ -78,13 +80,13 @@ typedef struct {
 _Static_assert(sizeof(theme_t) == 40u, "theme layout (the editor's Theme page writes these bytes)");
 static theme_t theme;                            /* the theme there is (theme_valid: project.c theme_check passed) */
 static uint8_t theme_valid, theme_on;
-/* the tracks' colours: full, two thirds, one third (the built-in ones as they always were) */
-static const uint16_t TE_COL_DEF[4] = {RGB(40, 124, 255), RGB(30, 204, 112), RGB(255, 198, 24), RGB(255, 98, 26)};
-static const uint16_t TE_MID_DEF[4] = {RGB(26, 82, 170), RGB(20, 136, 76), RGB(170, 132, 16), RGB(170, 66, 18)};
-static const uint16_t TE_DIM_DEF[4] = {RGB(14, 40, 86), RGB(10, 66, 38), RGB(86, 66, 8), RGB(86, 32, 8)};
-static uint16_t TE_COL[4] = {RGB(40, 124, 255), RGB(30, 204, 112), RGB(255, 198, 24), RGB(255, 98, 26)};
-static uint16_t TE_MID[4] = {RGB(26, 82, 170), RGB(20, 136, 76), RGB(170, 132, 16), RGB(170, 66, 18)};
-static uint16_t TE_DIM[4] = {RGB(14, 40, 86), RGB(10, 66, 38), RGB(86, 66, 8), RGB(86, 32, 8)};
+/* the tracks' colours: full, two thirds, one third (POLYCHORD: cyan, violet, pink, amber, the splash's four) */
+static const uint16_t TE_COL_DEF[4] = {RGB(46, 230, 214), RGB(139, 92, 255), RGB(255, 79, 163), RGB(255, 178, 36)};
+static const uint16_t TE_MID_DEF[4] = {RGB(31, 153, 143), RGB(93, 61, 170), RGB(170, 53, 109), RGB(170, 119, 24)};
+static const uint16_t TE_DIM_DEF[4] = {RGB(15, 77, 71), RGB(46, 31, 85), RGB(85, 26, 54), RGB(85, 59, 12)};
+static uint16_t TE_COL[4] = {RGB(46, 230, 214), RGB(139, 92, 255), RGB(255, 79, 163), RGB(255, 178, 36)};
+static uint16_t TE_MID[4] = {RGB(31, 153, 143), RGB(93, 61, 170), RGB(170, 53, 109), RGB(170, 119, 24)};
+static uint16_t TE_DIM[4] = {RGB(15, 77, 71), RGB(46, 31, 85), RGB(85, 26, 54), RGB(85, 59, 12)};
 static uint16_t rgb565_scale(uint32_t c, uint32_t num, uint32_t den)
 {
     uint32_t r = ((c >> 11) & 31u) * num / den, g = ((c >> 5) & 63u) * num / den, b = (c & 31u) * num / den;
@@ -168,7 +170,7 @@ static void palette_set(uint32_t i)              /* built-in palette i, or the t
     int cu = theme_shown();
     for (k = 0; k < 5u; k++)
         pal[k] = cu ? theme.c[k] : PALETTES[i % NPALETTES].c[k];
-    pal_bg = cu ? theme.bg : 0u;
+    pal_bg = cu ? theme.bg : PALETTES[i % NPALETTES].bg;
     pal_hi = cu ? theme.hi : 0xFFFFu;
     for (k = 0; k < 4u; k++)
         te_g[k] = te_gray(TE_G_DEF[k]);

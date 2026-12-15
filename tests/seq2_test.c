@@ -385,6 +385,133 @@ static int notes_are(const uint8_t *c, uint32_t n, int a, int b, int d, int e)
     return (uint32_t)m == n;
 }
 static void keys(uint32_t mask) { fm1_in.notes = mask; run_block(); run_block(); }
+static void t_chordtype(void)                        /* P_CHORD = TYPE: chord-type keys (F3 .. E4) + chromatic roots */
+{
+    uint8_t c[8];
+    char nm[16];
+    uint32_t n, k;
+    #define CT_NAME() chord_type_name(ct_now & 15u, (ct_now >> 4) & 15u, (ct_now >> 8) & 15u, nm)
+    reset(120);
+    song.sel = 0;
+    song.solo = 0;
+    song.octave = 0;
+    trk[0].p[P_VOICE] = 0;
+    trk[0].p[P_ROOT] = 0;
+    trk[0].p[P_SCALE] = 1;                           /* C major: TYPE ignores it */
+    trk[0].p[P_QUANT] = 2;
+    trk[0].p[P_TRANS] = 0;
+    trk[0].p[P_CHORD] = CH_TYPE;
+    trk[0].p[P_STRUM] = 0;
+    trk[0].p[P_VLEAD] = 0;
+    trk[0].p[P_AMODE] = 0;
+    for (n = 1, k = 0; k < 12u; k++)
+        n &= kb_map(&trk[0], k) == KB_SILENT;
+    for (k = 12; k < 27u; k++)
+        n &= kb_map(&trk[0], k) == 53u + k;
+    check(n, "TYPE: keys F3 .. E4 play no note, F4 .. G5 every note (chromatic, whatever the scale)");
+    keys(1u << 19);                                  /* C5 alone */
+    n = gated(&trk[0], c);
+    check(n == 1u && c[0] == 72 && !ct_now, "TYPE: a root alone: one note, no chord name");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    keys(1u << 11);                                  /* E4 (minor) alone */
+    check(gated(&trk[0], c) == 0u, "TYPE: a type key alone makes no sound");
+    keys(1u << 11 | 1u << 19);
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 72, 75, 79, -1) && !strcmp(CT_NAME(), "Cm"), "TYPE: E held, then C5: C minor, named Cm");
+    keys(1u << 11 | 1u << 5 | 1u << 19);             /* + Bb3: the 7th, under the finger */
+    for (k = 0; k < 4u; k++) run_block();
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 72, 75, 79, 82) && !strcmp(CT_NAME(), "Cm7"), "TYPE: Bb pressed while it sounds: Cm7");
+    keys(1u << 5 | 1u << 19);                        /* E let go: the major triad + 7 */
+    for (k = 0; k < 20u; k++) run_block();
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 72, 76, 79, 82) && !strcmp(CT_NAME(), "C7"), "TYPE: E let go, Bb held: C7 (the third moves, the rest rings)");
+    keys(1u << 5 | 1u << 3 | 1u << 19);              /* + Ab3: add9, the 5th gives way */
+    for (k = 0; k < 20u; k++) run_block();
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 72, 76, 82, 86) && !strcmp(CT_NAME(), "C7add9"), "TYPE: Bb + Ab: C7add9, four notes");
+    keys(1u << 19);                                  /* the type keys let go: the root again */
+    for (k = 0; k < 20u; k++) run_block();
+    n = gated(&trk[0], c);
+    check(n == 1u && c[0] == 72 && !ct_now, "TYPE: every type key let go: the root alone again");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    check(gated(&trk[0], c) == 0u, "TYPE: all let go: nothing held");
+    keys(1u << 7);                                   /* C4 (major) ... */
+    keys(1u << 7 | 1u << 11);                        /* ... then E4 (minor): the last one pressed */
+    keys(1u << 7 | 1u << 11 | 1u << 14);             /* G4 */
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 67, 70, 74, -1), "TYPE: two chord keys, the last pressed wins (C then E: G minor)");
+    keys(1u << 7 | 1u << 14);                        /* E let go: C is still held */
+    for (k = 0; k < 20u; k++) run_block();
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 67, 71, 74, -1), "TYPE: ... and let go, the one still held: G major");
+    keys(1u << 7 | 1u << 2 | 1u << 5 | 1u << 14);    /* + G3 (power) + Bb3: the shortcut alone */
+    for (k = 0; k < 20u; k++) run_block();
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 67, 74, 79, -1) && !strcmp(CT_NAME(), "G5"), "TYPE: a shortcut (G: power) ignores the other type keys");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    check(gated(&trk[0], c) == 0u && !ct_now, "TYPE: all let go: nothing held, no name");
+    song.octave = 1;                                 /* OCT+: the roots move, the type keys do not */
+    keys(1u << 11);
+    keys(1u << 11 | 1u << 19);
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 84, 87, 91, -1), "TYPE: OCT+ moves the roots, the type keys stay (C6 minor)");
+    keys(0);
+    song.octave = 0;
+    for (k = 0; k < 20u; k++) run_block();
+    trk[0].p[P_VLEAD] = 1;                           /* VLEAD: the next chord nearest the last */
+    vl_n[0] = 0;
+    keys(1u << 7);
+    keys(1u << 7 | 1u << 19);                        /* C5 major: 72 76 79 */
+    keys(1u << 7);
+    for (k = 0; k < 20u; k++) run_block();
+    keys(1u << 7 | 1u << 12);                        /* F4 major, voiced by the C: 72 77 81, not 65 69 72 */
+    n = gated(&trk[0], c);
+    check(notes_are(c, n, 72, 77, 81, -1), "TYPE + VLEAD: C then F: C F A (the nearest inversion)");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    trk[0].p[P_VLEAD] = 0;
+    trk[0].p[P_VOICE] = 1;                           /* MONO: one note, and the hint */
+    mono_hint = 0;
+    keys(1u << 11);
+    keys(1u << 11 | 1u << 19);
+    n = gated(&trk[0], c);
+    check(n == 1u && c[0] == 72 && mono_hint && !ct_now, "TYPE on a MONO sound: one note, MONO: SET VOICE POLY");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    trk[0].p[P_VOICE] = 0;
+    mono_hint = 0;
+    {   /* recorded: the notes played, not the keys */
+        uint32_t into, slen, i, got = 0;
+        song.rec = 1u << 0;
+        transport_req = 1;
+        run_block();
+        while (trk_grid(&trk[0], &into, &slen) != 4u) run_block();
+        keys(1u << 11 | 1u << 5);
+        keys(1u << 11 | 1u << 5 | 1u << 19);         /* Cm7 */
+        for (k = 0; k < 30u; k++) run_block();
+        keys(0);
+        for (k = 0; k < 30u; k++) run_block();
+        transport_req = 2; run_block();
+        song.rec = 0;
+        for (i = 0; i < NSTEP; i++)
+            if (trk[0].step[i].time == ST_NOTE && trk[0].step[i].n == 4u) {
+                memcpy(c, trk[0].step[i].note, 4);
+                sort_notes(c, 4);
+                got += notes_are(c, 4, 72, 75, 79, 82);
+            }
+        check(got == 1u, "TYPE recorded: one step holds the chord's four notes (C Eb G Bb)");
+    }
+    reset(120);
+    trk[0].p[P_CHORD] = 1;
+    check(kb_map(&trk[0], 7) == 60u && kb_map(&trk[0], 8) == KB_SILENT && kb_map(&trk[0], 0) == 53u,
+          "TRIAD after TYPE: the white keys walk the scale as before");
+    trk[0].p[P_CHORD] = 0;
+    #undef CT_NAME
+}
 static void t_chordplus(void)
 {
     uint8_t c[8];
@@ -2165,6 +2292,7 @@ int main(void)
     t_chords();
     t_mute();
     t_chordplus();
+    t_chordtype();
     printf("seq2: %s\n", fails ? "FAILED" : "all checks ok");
     return fails;
 }
