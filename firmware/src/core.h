@@ -73,7 +73,18 @@ enum {                          /* per-track parameters */
     P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7,
     P_COUNT
 };
-#define PX_VOIC 0xFEu           /* (POLYCHORD) a page's knob that is no parameter of its own: VOICE, kept in P_VLEAD */
+/* (POLYCHORD) a page's knobs that are no parameters of their own (params.c page_desc, ui_input.c edit_param), so
+ * nothing new is stored: VOICE and NOTES are kept in P_VLEAD with VLEAD, MODE and TIME in P_STRUM */
+#define PX_VOIC 0xFEu
+#define PX_NOTES 0xFDu
+#define PX_MODE 0xFCu
+#define PX_TIME 0xFBu
+#define PX_MIN PX_TIME
+/* P_VLEAD: bit 0 VLEAD, bits 1..4 VOICE (-6 .. 6, two's complement), bits 5..8 NOTES (0 the chord's own, 1 .. 8) */
+#define VL_LEAD(p) ((p) & 1)
+#define VL_VOICE(p) ((int32_t)(((p) >> 1) & 15) - ((((p) >> 1) & 8) ? 16 : 0))
+#define VL_NOTES(p) ((uint32_t)(((p) >> 5) & 15))
+#define VL_PACK(lead, voice, notes) ((int16_t)(((lead) & 1) | (((voice) & 15) << 1) | (((notes) & 15) << 5)))
 
 enum {                          /* global parameters */
     G_BPM, G_SWING, G_CLOCK, G_TUNE,

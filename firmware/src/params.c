@@ -126,9 +126,9 @@ static const param_desc_t TP[P_COUNT] = {
     [P_SLDEPTH] = PD("DEPTH", F_PCT, 0, 127, 127),
     [P_CHORD] = PE("CHORD", N_CHORD, 0),
     [P_TFLT] = PD("FILT", F_FILT, -64, 63, 0),
-    [P_STRUM] = PD("STRUM", F_INT, -240, 248, 0), /* 10 ms a step: > 0 low to high (down), < 0 high to low; past 60 the
+    [P_STRUM] = PD("STRUM", F_INT, -60, 767, 0), /* 10 ms a step: > 0 low to high (down), < 0 high to low; past 60 the
                                                    * play modes (voice.c perf_mode): STRUM2, SLOP, HARP, PATTERN */
-    [P_VLEAD] = PD("VLEAD", F_INT, -13, 13, 0),   /* (POLYCHORD) two knobs in one value, so nothing new is stored:
+    [P_VLEAD] = PD("VLEAD", F_INT, 0, 287, 0),   /* (POLYCHORD) two knobs in one value, so nothing new is stored:
                                                    * bit 0 VLEAD, the rest VOICE (-6 .. 6; seq.c chord_play_notes).
                                                    * The page shows them apart: page_desc, ui_input.c edit_param */
     /* 2.6, after Felucca 1.5 / 1.4. The INSERT (fx.c track_insert): TYPE OFF = as before. A B C as the editor
@@ -258,30 +258,53 @@ static int32_t names_turn(const param_desc_t *d, int32_t v, int32_t steps)
 }
 
 /* value string (<= 5 chars) and unit for a parameter value */
-/* the play modes in P_STRUM's value (voice.c) */
-enum { PF_OFF, PF_STRUM, PF_STRUM2, PF_SLOP, PF_HARP, PF_PAT };
-static uint32_t perf_mode(int32_t v, uint32_t *val)     /* the mode; *val its ms (PF_PAT: the pattern, 0 .. 7) */
+/* PLAY (POLYCHORD, after the Orchid's): how a chord is played, in P_STRUM's value so nothing new is stored:
+ *   v > 0: TIME (1 .. 60, 10 ms each: the gap between two notes) + 64 * m, m = 0 UP (from the lowest), 1 DOWN,
+ *          2 RANDOM (a shuffled order, each note a little early or late), 3 OFF (the TIME kept), 4 .. 11 PATTERN 1 .. 8
+ *   v = 0: OFF;  v < 0: DOWN, -v the TIME (SLOOP's strum from the top; SLOOP reads v > 60 as its longest strum) */
+enum { PF_OFF, PF_UP, PF_DOWN, PF_RAND, PF_PAT };
+static uint32_t perf_time(int32_t v)                    /* 1 .. 60 */
 {
-    uint32_t a = (uint32_t)(v < 0 ? -v : v);
-    *val = 0;
-    if (!a)
-        return PF_OFF;
-    if (a > 240u) {
-        *val = (a - 241u) & 7u;
-        return PF_PAT;
-    }
-    *val = ((a - 1u) % 60u + 1u) * 10u;                 /* (POLYCHORD: 10 ms a step, 10 .. 600 ms) */
-    return PF_STRUM + (a - 1u) / 60u;
+    return (uint32_t)clamp(v < 0 ? -v : v ? v & 63 : 3, 1, 60);
 }
+static uint32_t perf_knob(int32_t v)                    /* the MODE knob: 0 OFF, 1 UP, 2 DOWN, 3 RANDOM, 4 .. 11 PATTERN 1 .. 8 */
+{
+    uint32_t m = (uint32_t)v >> 6;
+    if (v <= 0)
+        return v ? 2u : 0u;
+    return m < 3u ? m + 1u : m == 3u || m > 11u ? 0u : m;
+}
+static int32_t perf_pack(uint32_t knob, uint32_t time)
+{
+    return (int32_t)(clamp((int32_t)time, 1, 60) + 64 * (int32_t)(!knob ? 3u : knob < 4u ? knob - 1u : knob > 11u ? 11u : knob));
+}
+static uint32_t perf_mode(int32_t v, uint32_t *val)     /* the mode; *val the gap in ms (PF_PAT: the pattern, 0 .. 7) */
+{
+    uint32_t k = perf_knob(v);
+    *val = k >= 4u ? k - 4u : perf_time(v) * 10u;
+    return k >= 4u ? PF_PAT : k;
+}
+/* SEL 2 / SEL 3's knobs that share P_VLEAD and P_STRUM (page_desc): a copy each to show and to turn */
+static int16_t px_knob[5];                              /* VLEAD, VOICE, NOTES, MODE, TIME */
+static const char *const N_PMODE[] = {"OFF", "UP", "DOWN", "RAND", "PAT1", "PAT2", "PAT3", "PAT4", "PAT5", "PAT6", "PAT7", "PAT8"};
+static const char *const N_PNOTES[] = {"CHRD", "1", "2", "3", "4", "5", "6", "7", "8"};
+static const param_desc_t PX_K[5] = {PE("VLEAD", N_ONOFF, 0), PD("VOICE", F_INT, -6, 6, 0), PE("NOTES", N_PNOTES, 0),
+                                     PE("MODE", N_PMODE, 0), PD("TIME", F_INT, 1, 60, 3)};
 static void param_format(const param_desc_t *d, int32_t v, char *val, const char **unit)
 {
     *unit = "";
-    if (d == &TP[P_STRUM] && v) {                     /* its ms ("250", "-40"), after the play mode's letter ("X250", "H-120"), or "PAT3" */
-        static const char *const PN[6] = {"", "", "X", "S", "H", "PAT"};
+    if (d == &PX_K[4]) {                              /* TIME: its ms */
+        fmt_int(val, v * 10);
+        *unit = "ms";
+        return;
+    }
+    if (d == &TP[P_STRUM]) {                          /* the whole value (the editor, MIDI LEARN): "U250", "D40", "R100", "PAT3" */
         uint32_t x, m = perf_mode(v, &x);
+        static const char *const PN[5] = {"OFF", "U", "D", "R", "PAT"};
         str_cpy(val, PN[m], 4);
-        fmt_int(val + str_len(val), m == PF_PAT ? (int32_t)x + 1 : v < 0 ? -(int32_t)x : (int32_t)x);
-        if (m != PF_PAT)
+        if (m)
+            fmt_int(val + str_len(val), m == PF_PAT ? (int32_t)x + 1 : (int32_t)x);
+        if (m && m != PF_PAT)
             *unit = "ms";
         return;
     }
@@ -435,7 +458,8 @@ static const page_t PAGES[] = {
     {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
     {"REV/CHO", FAM_FX, SC_GLOBAL, GR_NONE, {G_RSIZE, G_RDAMP, G_CRATE, G_CDEPTH}},
     {"SEL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_CHORD}},
-    {"SEL 2", FAM_SCL, SC_TRACK, GR_SCALE, {P_TRANS, P_STRUM, P_VLEAD, PX_VOIC}},   /* (2.4: the chords played) */
+    {"SEL 2", FAM_SCL, SC_TRACK, GR_SCALE, {P_TRANS, P_VLEAD, PX_VOIC, PX_NOTES}},   /* (2.4: the chords played; POLYCHORD: their shape) */
+    {"SEL 3", FAM_SCL, SC_TRACK, GR_SCALE, {PX_MODE, PX_TIME, 0xFF, 0xFF}},         /* (POLYCHORD: how a chord is played) */
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},
     {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},   /* ANALOG only (2.6, Felucca 1.5): TYPE CUT
@@ -488,17 +512,22 @@ static int page_shown(const page_t *pg)
     return pg->id[0] != P_FTYPE || (!is_drum(TSEL) && TSEL->eng_req % NENGINES == 0u);
 }
 
-/* POLYCHORD: SEL 2's VLEAD and VOICE knobs, the two halves of P_VLEAD (a copy each to show and to turn) */
-static int16_t vlead_knob[2];
-static const param_desc_t VLEAD_K = PE("VLEAD", N_ONOFF, 0), VOIC_K = PD("VOICE", F_INT, -6, 6, 0);
 static const param_desc_t *page_desc(const page_t *pg, uint32_t slot, int16_t **valp)
 {
     uint32_t id = pg->id[slot];
-    if (pg->scope == SC_TRACK && (id == P_VLEAD || id == PX_VOIC) && !is_drum(TSEL)) {
-        vlead_knob[0] = (int16_t)(TSEL->p[P_VLEAD] & 1);
-        vlead_knob[1] = (int16_t)(TSEL->p[P_VLEAD] >> 1);
-        *valp = &vlead_knob[id == PX_VOIC];
-        return id == PX_VOIC ? &VOIC_K : &VLEAD_K;
+    if (id != 0xFFu && (id >= PX_MIN || (id == P_VLEAD && pg->scope == SC_TRACK))) {   /* POLYCHORD: a shared knob */
+        uint32_t x = id == P_VLEAD ? 0u : id == PX_VOIC ? 1u : id == PX_NOTES ? 2u : id == PX_MODE ? 3u : 4u;
+        if (pg->scope != SC_TRACK || is_drum(TSEL)) {
+            *valp = 0;
+            return 0;
+        }
+        px_knob[0] = (int16_t)VL_LEAD(TSEL->p[P_VLEAD]);
+        px_knob[1] = (int16_t)clamp(VL_VOICE(TSEL->p[P_VLEAD]), -6, 6);
+        px_knob[2] = (int16_t)clamp((int32_t)VL_NOTES(TSEL->p[P_VLEAD]), 0, 8);
+        px_knob[3] = (int16_t)perf_knob(TSEL->p[P_STRUM]);
+        px_knob[4] = (int16_t)perf_time(TSEL->p[P_STRUM]);
+        *valp = &px_knob[x];
+        return &PX_K[x];
     }
     if (id == 0xFFu || (is_drum(TSEL) && (!page_for_drum(pg) || (pg->scope == SC_GLOBAL && id == G_INITSND)))) {
         *valp = 0;

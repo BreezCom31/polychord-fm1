@@ -367,7 +367,7 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
         }
     }
     sort_notes(c, k);
-    if ((t->p[P_VLEAD] & 1) && part < NPART && vl_n[part] && k) {   /* the inversion and octave nearest the last chord */
+    if (VL_LEAD(t->p[P_VLEAD]) && part < NPART && vl_n[part] && k) {   /* the inversion and octave nearest the last chord */
         uint8_t best[4], cand[4];
         int32_t bcost = 0x7FFFFFFF, inv, oct;
         for (inv = 0; inv < (int32_t)k; inv++)
@@ -402,10 +402,10 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
         memcpy(vl_prev[part], c, k);
         vl_n[part] = (uint8_t)k;
     }
-    {   /* VOICE (POLYCHORD, after the Orchid's voicing dial; in P_VLEAD above its bit 0): each step up, the lowest
+    {   /* VOICE (POLYCHORD, after the Orchid's voicing dial; in P_VLEAD, core.h VL_VOICE): each step up, the lowest
          * note an octave higher; each step down, the highest an octave lower. After VLEAD, which goes by the
          * chord as it was before this */
-        int32_t v = t->p[P_VLEAD] >> 1;
+        int32_t v = VL_VOICE(t->p[P_VLEAD]);
         for (; v > 0 && k >= 2u && c[0] + 12u <= 120u; v--) {
             c[0] = (uint8_t)(c[0] + 12u);
             sort_notes(c, k);
@@ -2191,6 +2191,20 @@ static uint32_t chord_mods(const track_t *t)
             m |= chord_mod_of_key(k);
     return m;
 }
+/* POLYCHORD: note n of track ti is (also) a note of a key held now, other than key `but` (27: any). A key let go, or
+ * a chord revoiced, ends only the notes no other held key plays: going from one chord to the next with the keys
+ * overlapping, the notes they share ring on (they used to stop with the first key, and the next chord lost them) */
+static int kb_holds_x(uint32_t ti, uint32_t n, uint32_t but)
+{
+    uint32_t k, i;
+    for (k = 0; k < 27u; k++)
+        if (k != but && kb_kind[k] == KS_NOTE && kb_trk[k] % NTRK == ti % NTRK)
+            for (i = 0; i < kb_n[k]; i++)
+                if (kb_nt[k][i] == n)
+                    return 1;
+    return 0;
+}
+static int kb_holds(uint32_t ti, uint32_t n) { return kb_holds_x(ti, n, 27u); }   /* (voice.c perf_off) */
 /* a modifier went down or up: every chord held on part sel changes under the finger (the notes it loses end,
  * the ones it gains start; the ones it keeps ring on) */
 static void chord_revoice(uint32_t sel)
@@ -2206,7 +2220,7 @@ static void chord_revoice(uint32_t sel)
         for (i = 0; i < kb_n[k]; i++) {             /* the notes it loses */
             for (j = 0; j < nn && nw[j] != kb_nt[k][i]; j++)
                 ;
-            if (j == nn) {
+            if (j == nn && !kb_holds_x(sel, kb_nt[k][i], k)) {   /* (not one another held key plays too) */
                 uint32_t n = kb_nt[k][i], ti = sel % NTRK;
                 if (kh_on(t) && kh_has(t, n)) {     /* (2.7) KBD HOLD: a note the chord loses ends, held or not */
                     kh_set[ti][(n >> 5) & 3u] &= ~(1u << (n & 31u));
@@ -2436,6 +2450,8 @@ static void key_up(uint32_t k)
         mc = trk_midi_ch(kb_trk[k] % NTRK);
         for (i = 0; i < kb_n[k]; i++) {
             uint32_t n = kb_nt[k][i];
+            if (kb_holds(kb_trk[k], n))
+                continue;                           /* (POLYCHORD) another held key plays it too: it rings on */
             input_off(t, n);
             if (kh_on(t) && kh_has(t, n)) {         /* (2.7) KBD HOLD: its MIDI note-off waits with it */
                 kh_mo[kb_trk[k] % NTRK][(n >> 5) & 3u] |= 1u << (n & 31u);

@@ -197,6 +197,54 @@ int main(int argc, char **argv)
     open_family(FAM_GLO); ui.force = 1; frame(); ppm("page-global");
     open_family(FAM_GLO); ui.force = 1; frame(); ppm("page-master");
     open_family(FAM_SCL); ui.force = 1; frame(); ppm("page-scale");
+    {   /* POLYCHORD: SEL 2 (TRN, VLEAD, VOICE, NOTES) and SEL 3 (MODE, TIME): knobs that share P_VLEAD and P_STRUM */
+        uint32_t i, j, sel0 = song.sel;
+        int16_t s0, v0;
+        char val[12]; const char *unit = "";
+        int16_t *vp; const param_desc_t *d;
+        song.sel = 0;
+        s0 = trk[0].p[P_STRUM]; v0 = trk[0].p[P_VLEAD];
+        trk[0].p[P_STRUM] = 0; trk[0].p[P_VLEAD] = 0;
+        for (i = 0; i < NPAGES; i++) if (!strcmp(PAGES[i].title, "SEL 2")) break;
+        for (j = 0; j < NPAGES; j++) if (!strcmp(PAGES[j].title, "SEL 3")) break;
+        check(i < NPAGES && j < NPAGES && PAGES[j].fam == FAM_SCL, "SEL 2 and SEL 3: pages of the SEL button");
+        open_family(FAM_SCL); ui.page = (uint8_t)i; ui.fam_last[FAM_SCL] = (uint8_t)i; page_entered(); ui.force = 1; frames(2);
+        encs[panel.enc[EN_K2]] = 1; frame();
+        check(trk[0].p[P_VLEAD] == 1, "SEL 2: KNOB 2 VLEAD ON: P_VLEAD = 1, as SLOOP");
+        encs[panel.enc[EN_K3]] = -1; frame(); encs[panel.enc[EN_K3]] = -1; frame();
+        check(VL_VOICE(trk[0].p[P_VLEAD]) < 0 && VL_LEAD(trk[0].p[P_VLEAD]) == 1 && VL_NOTES(trk[0].p[P_VLEAD]) == 0u,
+              "SEL 2: KNOB 3 VOICE down: VLEAD and NOTES as they were");
+        trk[0].p[P_VLEAD] = VL_PACK(1, -2, 0);
+        encs[panel.enc[EN_K4]] = 1; frame();
+        check(VL_NOTES(trk[0].p[P_VLEAD]) >= 1u && VL_VOICE(trk[0].p[P_VLEAD]) == -2 && VL_LEAD(trk[0].p[P_VLEAD]) == 1,
+              "SEL 2: KNOB 4 NOTES up: VLEAD and VOICE as they were");
+        trk[0].p[P_VLEAD] = VL_PACK(1, -2, 6);
+        d = page_desc(cur_page(), 3, &vp); param_format(d, *vp, val, &unit);
+        check(d && !strcmp(d->label, "NOTES") && !strcmp(val, "6"), "SEL 2: the fourth column reads NOTES 6");
+        d = page_desc(cur_page(), 2, &vp); param_format(d, *vp, val, &unit);
+        check(d && !strcmp(d->label, "VOICE") && !strcmp(val, "-2"), "SEL 2: the third column reads VOICE -2");
+        ui.force = 1; frames(2); ppm("page-sel2");
+        ui.page = (uint8_t)j; ui.fam_last[FAM_SCL] = (uint8_t)j; page_entered(); ui.force = 1; frames(2);
+        encs[panel.enc[EN_K1]] = 1; frame();
+        check(perf_knob(trk[0].p[P_STRUM]) == 1u && perf_time(trk[0].p[P_STRUM]) == 3u, "SEL 3: KNOB 1 MODE: UP, TIME its 30 ms");
+        encs[panel.enc[EN_K2]] = 1; frame();
+        check(perf_knob(trk[0].p[P_STRUM]) == 1u && perf_time(trk[0].p[P_STRUM]) > 3u, "SEL 3: KNOB 2 TIME up: MODE as it was");
+        trk[0].p[P_STRUM] = (int16_t)perf_pack(3, 25);
+        d = page_desc(cur_page(), 0, &vp); param_format(d, *vp, val, &unit);
+        check(d && !strcmp(d->label, "MODE") && !strcmp(val, "RAND"), "SEL 3: the first column reads MODE RAND");
+        d = page_desc(cur_page(), 1, &vp); param_format(d, *vp, val, &unit);
+        check(d && !strcmp(d->label, "TIME") && !strcmp(val, "250") && !strcmp(unit, "ms"), "SEL 3: the second column reads TIME 250 ms");
+        check(!page_desc(cur_page(), 2, &vp) && !page_desc(cur_page(), 3, &vp), "SEL 3: KNOB 3 and 4 free");
+        encs[panel.enc[EN_K3]] = 1; frame(); encs[panel.enc[EN_K4]] = 1; frame();
+        check(trk[0].p[P_STRUM] == perf_pack(3, 25) && trk[0].p[P_VLEAD] == VL_PACK(1, -2, 6), "SEL 3: the free knobs change nothing");
+        ui.force = 1; frames(2); ppm("page-sel3");
+        song.sel = TRK_DRUM; ui.force = 1; frames(2);
+        check(!page_desc(cur_page(), 0, &vp), "SEL 3 on the drum track: no knob");
+        encs[panel.enc[EN_K1]] = 1; frame();
+        song.sel = (uint8_t)sel0;
+        trk[0].p[P_STRUM] = s0; trk[0].p[P_VLEAD] = v0;
+        open_family(FAM_SCL); ui.force = 1; frame();
+    }
     {   /* (2.4) GLO > SYSTEM: KNOB 1 is MIDI OUT (KEYS / SEQ), shown as such; the USB status in the third column */
         uint32_t i, m0 = (uint32_t)song.g[G_MIDI];
         for (i = 0; i < NPAGES; i++) if (!strcmp(PAGES[i].title, "SYSTEM")) break;

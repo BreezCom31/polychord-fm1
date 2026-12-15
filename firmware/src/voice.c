@@ -514,16 +514,13 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
  * start cancels it, a track's all-off (STOP) clears them */
 #define STQ 40u
 static struct { uint8_t on, trk, note, vel, base; uint32_t left; } stq[STQ];   /* base: the chord note it comes from */
-/* PLAY MODES (POLYCHORD, after the Orchid's): how a chord sounds, all in P_STRUM's value, so nothing new is stored
- * (a project, a user preset and the editor keep one number; SLOOP reads it as a strum of 60 ms at most):
- *     |v|  1 ..  60   STRUM   the notes one after the other, |v| ms apart (as SLOOP)
- *         61 .. 120   STRUM2  the same through two octaves (the chord again an octave up), |v| - 60 ms
- *        121 .. 180   SLOP    a strum with each note a little early or late (the same every time), |v| - 120 ms
- *        181 .. 240   HARP    a sweep through three octaves, |v| - 180 ms
- *        241 .. 248   PATTERN the chord played again in a rhythm of eight 1/16 steps (PERF_PAT), for as long as it is held
- *   v > 0 from the lowest up, v < 0 from the highest down. The octaves above are played, not recorded: they end with
- *   the chord note they come from (pgen). */
-/* (perf_mode, PF_*: params.c, which shows the value too) */
+/* PLAY (POLYCHORD, after the Orchid's): MODE and TIME in P_STRUM (params.c perf_mode), NOTES in P_VLEAD (core.h):
+ *   NOTES  how many notes a chord sounds: its own (CHRD), or 1 .. 8: fewer from the lowest, more by going on up
+ *          through the octaves (C E G at 6: C E G C E G)
+ *   MODE   OFF all at once; UP / DOWN one after the other, TIME apart; RANDOM in a shuffled order, each a little
+ *          early or late (the same for the same chord); PATTERN 1 .. 8 the chord again in a rhythm of eight 1/16s
+ *          (PERF_PAT) for as long as it is held
+ * The notes added above are played, not recorded: they end with the chord note they come from (pgen). */
 #define PGEN 24u
 static struct { uint8_t on, trk, base, note; } pgen[PGEN];     /* the notes added above a chord note (base) */
 #define PPAT 12u
@@ -547,15 +544,21 @@ static void strum_cancel(const track_t *t, uint32_t note, int all)
     }
 }
 static void trk_note_off(track_t *t, uint32_t note);
+static int kb_holds(uint32_t ti, uint32_t n);            /* (seq.c: a held key plays this note) */
 static void perf_off(track_t *t, uint32_t note)         /* a chord note ends: its octaves above, its place in a pattern */
 {
-    uint32_t i;
+    uint32_t i, j;
     for (i = 0; i < PPAT; i++)
         if (ppat[i].on && ppat[i].trk == (uint8_t)(t - trk) && ppat[i].note == note)
             ppat[i].on = 0;
     for (i = 0; i < PGEN; i++)
         if (pgen[i].on && pgen[i].trk == (uint8_t)(t - trk) && pgen[i].base == note) {
             pgen[i].on = 0;
+            for (j = 0; j < PGEN; j++)                  /* another chord note's octave, or a held key's own note: it rings on */
+                if (pgen[j].on && pgen[j].trk == pgen[i].trk && pgen[j].note == pgen[i].note)
+                    break;
+            if (j < PGEN || kb_holds((uint32_t)(t - trk), pgen[i].note))
+                continue;
             perf_busy = 1;
             trk_note_off(t, pgen[i].note);
             perf_busy = 0;
@@ -618,13 +621,14 @@ static void trk_all_off(track_t *t)
     t->xp_n = 0;
 }
 
-/* note i of a chord of n (notes[]): at once, or by the track's play mode (P_STRUM: strummed, through the octaves,
- * or in a pattern) */
+/* note i of a chord of n (notes[]): by the track's NOTES and MODE (above) */
 static void trk_note_chord(track_t *t, const uint8_t *notes, uint32_t n, uint32_t i, uint32_t vel)
 {
-    int32_t s = t->p[P_STRUM];
-    uint32_t ms, mode = perf_mode(s, &ms), rank = 0, j, q, o, oct, ti = (uint32_t)(t - trk);
-    if (!mode || n < 2u || is_drum(t)) {
+    uint32_t ms, mode = perf_mode(t->p[P_STRUM], &ms), want = VL_NOTES(t->p[P_VLEAD]), rank = 0, low = 127, j, q, k;
+    uint32_t ti = (uint32_t)(t - trk), tot, gap;
+    if (want > 8u)
+        want = 8u;
+    if (n < 2u || is_drum(t) || (!mode && (!want || want == n))) {
         trk_note_on(t, notes[i], vel);
         return;
     }
@@ -652,23 +656,47 @@ static void trk_note_chord(track_t *t, const uint8_t *notes, uint32_t n, uint32_
         trk_note_on(t, notes[i], vel);
         return;
     }
-    for (j = 0; j < n; j++)                             /* its place from the lowest */
+    for (j = 0; j < n; j++) {                           /* its place from the lowest; the chord's lowest note */
         if (j != i && (notes[j] < notes[i] || (notes[j] == notes[i] && j < i)))
             rank++;
-    oct = mode == PF_STRUM2 ? 2u : mode == PF_HARP ? 3u : 1u;
+        if (notes[j] < low)
+            low = notes[j];
+    }
+    tot = want ? want : n;
+    gap = mode ? ms * (uint32_t)FS / 1000u : 0u;
     strum_cancel(t, notes[i], 0);
-    for (o = 0; o < oct; o++) {
-        uint32_t p = o * n + rank, note = notes[i] + 12u * o, gap = ms * (uint32_t)FS / 1000u, d;
-        if (s < 0)
-            p = oct * n - 1u - p;                       /* from the highest down */
+    for (q = 0; q < PGEN; q++)                          /* struck again before it ended: its octaves above start over */
+        if (pgen[q].on && pgen[q].trk == ti && pgen[q].base == notes[i]) {
+            pgen[q].on = 0;
+            for (j = 0; j < n && notes[j] != pgen[q].note; j++)
+                ;
+            if (j == n) {                               /* (not a note of the chord itself) */
+                perf_busy = 1;
+                trk_note_off(t, pgen[q].note);
+                perf_busy = 0;
+            }
+        }
+    for (k = 0; rank + k * n < tot; k++) {
+        uint32_t p = rank + k * n, note = notes[i] + 12u * k, d;
         if (note > 127u)
-            continue;
+            break;
+        if (mode == PF_DOWN) {
+            p = tot - 1u - p;                           /* from the highest down */
+        } else if (mode == PF_RAND) {                   /* its place in a shuffle of the chord (the same each time) */
+            uint32_t hp = ((p * 2654435761u + low * 40503u + ti * 977u + tot) * 2246822519u) >> 16, o = 0;
+            for (j = 0; j < tot; j++) {
+                uint32_t hj = ((j * 2654435761u + low * 40503u + ti * 977u + tot) * 2246822519u) >> 16;
+                if (j != p && (hj < hp || (hj == hp && j < p)))
+                    o++;
+            }
+            p = o;
+        }
         d = p * gap;
-        if (mode == PF_SLOP && p) {                     /* early or late by up to half a gap: the same each time */
+        if (mode == PF_RAND && p) {                     /* early or late by up to half a gap */
             uint32_t h = ((note * 2654435761u + p * 40503u + ti * 977u) >> 16) & 255u;
             d = d + h * gap / 256u - gap / 2u;
         }
-        if (o) {                                        /* an octave above: ends with its chord note */
+        if (k) {                                        /* an octave above: ends with its chord note */
             for (q = 0; q < PGEN && pgen[q].on; q++)
                 ;
             if (q == PGEN)

@@ -517,7 +517,7 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     uint8_t c[16];
     char b[12];
     const char *u;
-    uint32_t n, k, v, first[2][3];
+    uint32_t n, k, v;
     double sb = (double)FS * 60.0 / 120.0 / 4.0 / CTL;   /* blocks a 1/16 at 120 */
     #define MS(x) ((uint32_t)((x) * 0.001 * FS / CTL) + 2u)
     reset(120);
@@ -529,67 +529,123 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     trk[0].p[P_CHORD] = 1;                           /* TRIAD: C4 = C E G */
     trk[0].p[P_VLEAD] = 0;
     trk[0].p[P_AMODE] = 0;
-    check(perf_mode(0, &v) == PF_OFF && perf_mode(20, &v) == PF_STRUM && v == 200u && perf_mode(-60, &v) == PF_STRUM && v == 600u &&
-          perf_mode(61, &v) == PF_STRUM2 && v == 10u && perf_mode(-120, &v) == PF_STRUM2 && v == 600u &&
-          perf_mode(140, &v) == PF_SLOP && v == 200u && perf_mode(190, &v) == PF_HARP && v == 100u &&
-          perf_mode(241, &v) == PF_PAT && v == 0u && perf_mode(248, &v) == PF_PAT && v == 7u,
-          "play modes: STRUM 1..60, STRUM2 61..120, SLOP 121..180, HARP 181..240, PATTERN 241..248");
+    check(perf_mode(0, &v) == PF_OFF && perf_mode(20, &v) == PF_UP && v == 200u && perf_mode(-60, &v) == PF_DOWN && v == 600u &&
+          perf_mode(perf_pack(2, 7), &v) == PF_DOWN && v == 70u && perf_mode(perf_pack(3, 60), &v) == PF_RAND && v == 600u &&
+          perf_mode(perf_pack(0, 25), &v) == PF_OFF && perf_time(perf_pack(0, 25)) == 25u &&
+          perf_mode(perf_pack(4, 9), &v) == PF_PAT && v == 0u && perf_mode(perf_pack(11, 9), &v) == PF_PAT && v == 7u &&
+          perf_pack(1, 20) == 20 && perf_knob(-5) == 2u && perf_knob(0) == 0u && perf_knob(perf_pack(7, 1)) == 7u,
+          "PLAY: MODE and TIME in P_STRUM (SLOOP's 1..60 up and -1..-60 down as they were; OFF keeps its TIME)");
     param_format(&TP[P_STRUM], 20, b, &u);
-    n = !strcmp(b, "200") && !strcmp(u, "ms");
-    param_format(&TP[P_STRUM], 85, b, &u);
-    n &= !strcmp(b, "X250") && !strcmp(u, "ms");
-    param_format(&TP[P_STRUM], -190, b, &u);
-    n &= !strcmp(b, "H-100");
-    param_format(&TP[P_STRUM], 243, b, &u);
+    n = !strcmp(b, "U200") && !strcmp(u, "ms");
+    param_format(&TP[P_STRUM], perf_pack(3, 25), b, &u);
+    n &= !strcmp(b, "R250");
+    param_format(&TP[P_STRUM], -10, b, &u);
+    n &= !strcmp(b, "D100");
+    param_format(&TP[P_STRUM], perf_pack(6, 3), b, &u);
     n &= !strcmp(b, "PAT3") && !*u;
-    check(n, "play modes: shown as 200 ms, X250 ms, H-100 ms, PAT3");
-    /* STRUM2 20 ms: C E G, then C E G an octave up, 20 ms apart */
-    trk[0].p[P_STRUM] = 62;
+    param_format(&PX_K[4], 25, b, &u);
+    n &= !strcmp(b, "250") && !strcmp(u, "ms");
+    check(n, "PLAY: shown as U200 ms, R250 ms, D100 ms, PAT3; TIME 25 as 250 ms");
+    check(VL_LEAD(VL_PACK(1, -6, 8)) == 1 && VL_VOICE(VL_PACK(1, -6, 8)) == -6 && VL_NOTES(VL_PACK(1, -6, 8)) == 8u &&
+          VL_VOICE(VL_PACK(0, 6, 0)) == 6 && VL_PACK(0, 0, 0) == 0 && VL_PACK(1, 0, 0) == 1 && VL_PACK(1, 6, 8) <= TP[P_VLEAD].max,
+          "PLAY: VLEAD, VOICE and NOTES in P_VLEAD (0 and 1 as SLOOP's OFF and ON)");
+    /* NOTES 6, UP 20 ms: C E G, then C E G an octave up, 20 ms apart */
+    trk[0].p[P_VLEAD] = VL_PACK(0, 0, 6);
+    trk[0].p[P_STRUM] = 2;
     fm1_in.notes = 1u << 7; run_block();
     n = gated(&trk[0], c);
-    check(n == 1u && c[0] == 60, "STRUM2 20: the lowest note at once");
+    check(n == 1u && c[0] == 60, "NOTES 6 UP 20: the lowest note at once");
     for (k = 0; k < MS(20 * 5); k++) run_block();
     n = gated(&trk[0], c);
-    check(n == 6u && c[0] == 60 && c[2] == 67 && c[3] == 72 && c[5] == 79, "STRUM2 20: 100 ms on, the chord and its octave (six notes)");
+    check(n == 6u && c[0] == 60 && c[2] == 67 && c[3] == 72 && c[5] == 79, "NOTES 6 UP 20: 100 ms on, the chord and its octave (six notes)");
     keys(0);
     for (k = 0; k < 20u; k++) run_block();
-    check(gated(&trk[0], c) == 0u, "STRUM2: the key let go: the octave above ends too");
-    trk[0].p[P_STRUM] = -62;                          /* from the top down */
+    check(gated(&trk[0], c) == 0u, "NOTES 6: the key let go: the octave above ends too");
+    trk[0].p[P_STRUM] = (int16_t)perf_pack(2, 2);     /* DOWN: from the top */
     fm1_in.notes = 1u << 7; run_block();
     n = gated(&trk[0], c);
-    check(n == 1u && c[0] == 79, "STRUM2 -20: the highest note of the upper octave first");
+    check(n == 1u && c[0] == 79, "NOTES 6 DOWN 20: the highest note of the upper octave first");
     fm1_in.notes = 0; run_block();
     for (k = 0; k < MS(200); k++) run_block();
-    check(gated(&trk[0], c) == 0u, "STRUM2: let go before the notes start: none starts (no hanging note)");
-    /* HARP 10 ms: three octaves */
-    trk[0].p[P_STRUM] = 181;
+    check(gated(&trk[0], c) == 0u, "NOTES 6: let go before the notes start: none starts (no hanging note)");
+    /* NOTES 8, UP 10 ms: up to the third octave */
+    trk[0].p[P_VLEAD] = VL_PACK(0, 0, 8);
+    trk[0].p[P_STRUM] = 1;
     fm1_in.notes = 1u << 7; run_block();
     for (k = 0; k < MS(10 * 9); k++) run_block();
     n = gated(&trk[0], c);
-    check(n >= 7u && c[n - 1u] == 91, "HARP 10: 90 ms on, up to the third octave's G (the voices there are)");
+    check(n == 8u && c[7] == 88, "NOTES 8 UP 10: 90 ms on, eight notes up to the E of the third octave");
     keys(0);
     for (k = 0; k < 20u; k++) run_block();
-    check(gated(&trk[0], c) == 0u, "HARP: the key let go: every octave ends");
-    /* SLOP 30 ms: the same timing every time */
-    trk[0].p[P_STRUM] = 123;
-    for (v = 0; v < 2u; v++) {
-        uint32_t seen = 0;
-        first[v][0] = first[v][1] = first[v][2] = 0;
-        fm1_in.notes = 1u << 7;
-        for (k = 0; k < MS(150); k++) {
-            run_block();
-            n = gated(&trk[0], c);
-            for (; seen < n && seen < 3u; seen++)
-                first[v][seen] = k;
+    check(gated(&trk[0], c) == 0u, "NOTES 8: the key let go: every octave ends");
+    /* NOTES with MODE OFF: all at once; fewer than the chord: from the lowest */
+    trk[0].p[P_STRUM] = (int16_t)perf_pack(0, 20);
+    trk[0].p[P_VLEAD] = VL_PACK(0, 0, 5);
+    fm1_in.notes = 1u << 7; run_block(); run_block();
+    n = gated(&trk[0], c);
+    check(n == 5u && c[0] == 60 && c[3] == 72 && c[4] == 76, "NOTES 5, MODE OFF: C E G C E at once");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    trk[0].p[P_VLEAD] = VL_PACK(0, 0, 2);
+    fm1_in.notes = 1u << 7; run_block(); run_block();
+    n = gated(&trk[0], c);
+    check(n == 2u && c[0] == 60 && c[1] == 64, "NOTES 2: the chord's two lowest notes");
+    keys(0);
+    for (k = 0; k < 20u; k++) run_block();
+    check(gated(&trk[0], c) == 0u, "NOTES 2: let go: nothing left");
+    /* RANDOM 30 ms, NOTES 6: all six, not in the order of UP, the same every time */
+    trk[0].p[P_VLEAD] = VL_PACK(0, 0, 6);
+    trk[0].p[P_STRUM] = (int16_t)perf_pack(3, 3);
+    {
+        uint8_t ord[2][6];
+        uint32_t seen, same = 1;
+        for (v = 0; v < 2u; v++) {
+            seen = 0;
+            memset(ord[v], 0, 6);
+            fm1_in.notes = 1u << 7;
+            for (k = 0; k < MS(30 * 8); k++) {
+                uint32_t a, bb;
+                run_block();
+                n = gated(&trk[0], c);
+                for (a = 0; a < n && seen < 6u; a++) {      /* (the ones not seen yet, as they start) */
+                    for (bb = 0; bb < seen && ord[v][bb] != c[a]; bb++)
+                        ;
+                    if (bb == seen)
+                        ord[v][seen++] = c[a];
+                }
+            }
+            same &= seen == 6u;
+            keys(0);
+            for (k = 0; k < 20u; k++) run_block();
         }
+        check(same && !memcmp(ord[0], ord[1], 6) &&
+              !(ord[0][0] == 60 && ord[0][1] == 64 && ord[0][2] == 67 && ord[0][3] == 72 && ord[0][4] == 76 && ord[0][5] == 79),
+              "RANDOM 30, NOTES 6: all six notes, shuffled, the same order both times");
+        check(gated(&trk[0], c) == 0u, "RANDOM: let go: nothing left");
+    }
+    trk[0].p[P_VLEAD] = 0;
+    {   /* from one chord to the next with the keys overlapping: the notes they share ring on */
+        trk[0].p[P_STRUM] = 0;
+        fm1_in.notes = 1u << 7; run_block(); run_block();                 /* C E G */
+        fm1_in.notes = 1u << 7 | 1u << 11; run_block(); run_block();      /* + E G B */
+        fm1_in.notes = 1u << 11; run_block(); run_block();                /* the first key let go */
+        n = gated(&trk[0], c);
+        check(n == 3u && c[0] == 64 && c[1] == 67 && c[2] == 71, "chord to chord, keys overlapping: E G B all still sound (E and G were shared)");
         keys(0);
         for (k = 0; k < 20u; k++) run_block();
+        check(gated(&trk[0], c) == 0u, "chord to chord: both keys up: nothing left");
+        trk[0].p[P_STRUM] = 3;                                            /* and strummed: the shared notes still start */
+        fm1_in.notes = 1u << 7; for (k = 0; k < MS(90); k++) run_block();
+        fm1_in.notes = 1u << 7 | 1u << 11; run_block();
+        fm1_in.notes = 1u << 11; for (k = 0; k < MS(120); k++) run_block();
+        n = gated(&trk[0], c);
+        check(n == 3u && c[0] == 64 && c[2] == 71, "chord to chord, strummed: the second chord's three notes all start");
+        keys(0);
+        for (k = 0; k < 20u; k++) run_block();
+        check(gated(&trk[0], c) == 0u, "chord to chord, strummed: nothing left");
     }
-    check(first[0][1] && first[0][2] > first[0][1] && !memcmp(first[0], first[1], sizeof first[0]) &&
-          first[0][1] != MS(30) - 2u + 1u,
-          "SLOP 30: three notes, off the even 30 ms, the same blocks both times");
     /* PATTERN 1 (1/8s): the chord again every other 1/16, let go between */
-    trk[0].p[P_STRUM] = 241;
+    trk[0].p[P_STRUM] = (int16_t)perf_pack(4, 3);
     fm1_in.notes = 1u << 7; run_block();
     check(gated(&trk[0], c) == 3u, "PATTERN: the chord at once");
     for (k = 0; k < (uint32_t)(0.75 * sb); k++) run_block();
@@ -607,7 +663,8 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
     check(n == 0u, "PATTERN: the key let go: it stops (nothing for four more steps)");
     {   /* recorded with STRUM2: the step keeps the chord's three notes, not the octave above */
         uint32_t into, slen, i, got = 0, more = 0;
-        trk[0].p[P_STRUM] = 62;
+        trk[0].p[P_STRUM] = 2;
+        trk[0].p[P_VLEAD] = VL_PACK(0, 0, 6);
         song.rec = 1u << 0;
         transport_req = 1;
         run_block();
@@ -623,7 +680,8 @@ static void t_playmodes(void)                        /* POLYCHORD: the play mode
                 got += trk[0].step[i].n == 3u;
                 more += trk[0].step[i].n != 3u;
             }
-        check(got == 1u && !more, "STRUM2 recorded: one step, the chord's three notes only");
+        check(got == 1u && !more, "NOTES 6 recorded: one step, the chord's three notes only");
+        trk[0].p[P_VLEAD] = 0;
     }
     for (k = 0; k < 40u; k++) run_block();
     reset(120);
@@ -717,19 +775,19 @@ static void t_chordplus(void)
     check(notes_are(c, n, 59, 62, 67, -1) || notes_are(c, n, 62, 67, 71, -1), "VLEAD: ... then G: B D G (or D G B), no jump up");
     trk[0].p[P_VLEAD] = 0;
     /* VOICE (POLYCHORD): in P_VLEAD above bit 0; up: the lowest note an octave higher a step; down: the highest lower */
-    trk[0].p[P_VLEAD] = 1 * 2;
+    trk[0].p[P_VLEAD] = VL_PACK(0, 1, 0);
     n = chord_play_notes(&trk[0], 60, 0, c);
     check(notes_are(c, n, 64, 67, 72, -1), "VOICE +1: C E G -> E G C");
-    trk[0].p[P_VLEAD] = 3 * 2;
+    trk[0].p[P_VLEAD] = VL_PACK(0, 3, 0);
     n = chord_play_notes(&trk[0], 60, 0, c);
     check(notes_are(c, n, 72, 76, 79, -1), "VOICE +3: the triad an octave up");
-    trk[0].p[P_VLEAD] = -1 * 2;
+    trk[0].p[P_VLEAD] = VL_PACK(0, -1, 0);
     n = chord_play_notes(&trk[0], 60, 0, c);
     check(notes_are(c, n, 55, 60, 64, -1), "VOICE -1: C E G -> G C E below");
-    trk[0].p[P_VLEAD] = -6 * 2;
+    trk[0].p[P_VLEAD] = VL_PACK(0, -6, 0);
     n = chord_play_notes(&trk[0], 60, 0, c);
     check(notes_are(c, n, 36, 40, 43, -1), "VOICE -6: two octaves down");
-    trk[0].p[P_VLEAD] = 2 * 2 + 1;                    /* with VLEAD: the lead goes by the chords before VOICE */
+    trk[0].p[P_VLEAD] = VL_PACK(1, 2, 0);                    /* with VLEAD: the lead goes by the chords before VOICE */
     vl_n[0] = 0;
     n = chord_play_notes(&trk[0], 60, 0, c);
     n = chord_play_notes(&trk[0], 65, 0, c);

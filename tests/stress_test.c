@@ -126,8 +126,8 @@ static void sframe(void)                              /* frame(), the output che
             for (i = 0; i < STQ; i++) on += stq[i].on;
             if (on > stq_max) stq_max = on;
         }
-        for (i = 0; i < STQ; i++)                     /* a strummed note waits at most 12 x 600 ms (HARP: 4 notes, 3 octaves) */
-            if (stq[i].on && (stq[i].left > 12u * 600u * FS / 1000u || stq[i].trk >= NPART)) {
+        for (i = 0; i < STQ; i++)                     /* a strummed note waits at most 8.5 x 600 ms (8 NOTES, RANDOM's half a gap) */
+            if (stq[i].on && (stq[i].left > 9u * 600u * FS / 1000u || stq[i].trk >= NPART)) {
                 scheck(0, "fuzz: strum queue entry out of range");
                 stq[i].on = 0;
             }
@@ -191,9 +191,9 @@ static void t_fuzz(uint32_t nframes)
             fm1_in.notes = 0;
         } else if (r < 49) {
             uint32_t t = rn(NPART);
-            trk[t].p[P_STRUM] = (int16_t)((int)rn(489) - 240); strums++;   /* (POLYCHORD: the play modes too) */
+            trk[t].p[P_STRUM] = (int16_t)((int)rn(828) - 60); strums++;   /* (POLYCHORD: the play modes too) */
         } else if (r < 50) {
-            trk[rn(NPART)].p[P_VLEAD] = (int16_t)((int)rn(27) - 13);   /* (POLYCHORD: VOICE too) */
+            trk[rn(NPART)].p[P_VLEAD] = (int16_t)rn(288);   /* (POLYCHORD: VOICE too) */
         } else if (r < 53) {
             trk[rn(NTRK)].p[P_TFLT] = (int16_t)((int)rn(128) - 64);
         } else if (r < 54) {

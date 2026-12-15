@@ -559,8 +559,10 @@ UI_SMALL static void edit_param(uint32_t slot, int32_t steps)
     v = d->names == ESYNC_NAMES || d->names == N_IBITS || d->names == N_IRATE ? names_turn(d, *vp, steps)   /* (a name a detent) */
                                     : clamp(*vp + accel(EN_K1 + slot, steps, d->names ? 0 : d->max - d->min), d->min, d->max);
     *vp = (int16_t)v;
-    if (pg->scope == SC_TRACK && (id == P_VLEAD || id == PX_VOIC)) {   /* POLYCHORD: the two knobs back into P_VLEAD */
-        TSEL->p[P_VLEAD] = (int16_t)(vlead_knob[1] * 2 + (vlead_knob[0] & 1));
+    if (pg->scope == SC_TRACK && (id == P_VLEAD || (id >= PX_MIN && id != 0xFFu))) {   /* POLYCHORD: the shared knobs
+                                                                                         * back into their two values */
+        TSEL->p[P_VLEAD] = VL_PACK(px_knob[0], px_knob[1], px_knob[2]);
+        TSEL->p[P_STRUM] = (int16_t)perf_pack((uint32_t)px_knob[3], (uint32_t)px_knob[4]);
         ui.arm = 0;
         return;
     }
