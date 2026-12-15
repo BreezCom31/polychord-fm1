@@ -128,7 +128,9 @@ static const param_desc_t TP[P_COUNT] = {
     [P_TFLT] = PD("FILT", F_FILT, -64, 63, 0),
     [P_STRUM] = PD("STRUM", F_INT, -240, 248, 0), /* 10 ms a step: > 0 low to high (down), < 0 high to low; past 60 the
                                                    * play modes (voice.c perf_mode): STRUM2, SLOP, HARP, PATTERN */
-    [P_VLEAD] = PE("VLEAD", N_ONOFF, 0),
+    [P_VLEAD] = PD("VLEAD", F_INT, -13, 13, 0),   /* (POLYCHORD) two knobs in one value, so nothing new is stored:
+                                                   * bit 0 VLEAD, the rest VOICE (-6 .. 6; seq.c chord_play_notes).
+                                                   * The page shows them apart: page_desc, ui_input.c edit_param */
     /* 2.6, after Felucca 1.5 / 1.4. The INSERT (fx.c track_insert): TYPE OFF = as before. A B C as the editor
      * protocol names them; the device shows the type's own labels (ins_desc) */
     [P_ITYPE] = PE("INSRT", N_ITYPE, 0),
@@ -433,7 +435,7 @@ static const page_t PAGES[] = {
     {"DLY", FAM_FX, SC_GLOBAL, GR_NONE, {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}},
     {"REV/CHO", FAM_FX, SC_GLOBAL, GR_NONE, {G_RSIZE, G_RDAMP, G_CRATE, G_CDEPTH}},
     {"SEL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_QUANT, P_CHORD}},
-    {"SEL 2", FAM_SCL, SC_TRACK, GR_SCALE, {P_TRANS, P_STRUM, P_VLEAD, 0xFF}},   /* (2.4: the chords played) */
+    {"SEL 2", FAM_SCL, SC_TRACK, GR_SCALE, {P_TRANS, P_STRUM, P_VLEAD, PX_VOIC}},   /* (2.4: the chords played) */
     {"EDIT 1", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E0, P_E1, P_E2, P_E3}},
     {"EDIT 2", FAM_EDIT, SC_ENGINE, GR_NONE, {P_E4, P_E5, P_E6, P_E7}},
     {"FILTER", FAM_EDIT, SC_TRACK, GR_NONE, {P_FTYPE, P_E4, P_E5, P_E7}},   /* ANALOG only (2.6, Felucca 1.5): TYPE CUT
@@ -486,9 +488,18 @@ static int page_shown(const page_t *pg)
     return pg->id[0] != P_FTYPE || (!is_drum(TSEL) && TSEL->eng_req % NENGINES == 0u);
 }
 
+/* POLYCHORD: SEL 2's VLEAD and VOICE knobs, the two halves of P_VLEAD (a copy each to show and to turn) */
+static int16_t vlead_knob[2];
+static const param_desc_t VLEAD_K = PE("VLEAD", N_ONOFF, 0), VOIC_K = PD("VOICE", F_INT, -6, 6, 0);
 static const param_desc_t *page_desc(const page_t *pg, uint32_t slot, int16_t **valp)
 {
     uint32_t id = pg->id[slot];
+    if (pg->scope == SC_TRACK && (id == P_VLEAD || id == PX_VOIC) && !is_drum(TSEL)) {
+        vlead_knob[0] = (int16_t)(TSEL->p[P_VLEAD] & 1);
+        vlead_knob[1] = (int16_t)(TSEL->p[P_VLEAD] >> 1);
+        *valp = &vlead_knob[id == PX_VOIC];
+        return id == PX_VOIC ? &VOIC_K : &VLEAD_K;
+    }
     if (id == 0xFFu || (is_drum(TSEL) && (!page_for_drum(pg) || (pg->scope == SC_GLOBAL && id == G_INITSND)))) {
         *valp = 0;
         return 0;

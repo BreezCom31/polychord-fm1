@@ -193,7 +193,7 @@ static void t_fuzz(uint32_t nframes)
             uint32_t t = rn(NPART);
             trk[t].p[P_STRUM] = (int16_t)((int)rn(489) - 240); strums++;   /* (POLYCHORD: the play modes too) */
         } else if (r < 50) {
-            trk[rn(NPART)].p[P_VLEAD] = (int16_t)rn(2);
+            trk[rn(NPART)].p[P_VLEAD] = (int16_t)((int)rn(27) - 13);   /* (POLYCHORD: VOICE too) */
         } else if (r < 53) {
             trk[rn(NTRK)].p[P_TFLT] = (int16_t)((int)rn(128) - 64);
         } else if (r < 54) {

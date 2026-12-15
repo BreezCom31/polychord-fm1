@@ -367,7 +367,7 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
         }
     }
     sort_notes(c, k);
-    if (t->p[P_VLEAD] && part < NPART && vl_n[part] && k) {   /* the inversion and octave nearest the last chord */
+    if ((t->p[P_VLEAD] & 1) && part < NPART && vl_n[part] && k) {   /* the inversion and octave nearest the last chord */
         uint8_t best[4], cand[4];
         int32_t bcost = 0x7FFFFFFF, inv, oct;
         for (inv = 0; inv < (int32_t)k; inv++)
@@ -401,6 +401,19 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
     if (part < NPART) {
         memcpy(vl_prev[part], c, k);
         vl_n[part] = (uint8_t)k;
+    }
+    {   /* VOICE (POLYCHORD, after the Orchid's voicing dial; in P_VLEAD above its bit 0): each step up, the lowest
+         * note an octave higher; each step down, the highest an octave lower. After VLEAD, which goes by the
+         * chord as it was before this */
+        int32_t v = t->p[P_VLEAD] >> 1;
+        for (; v > 0 && k >= 2u && c[0] + 12u <= 120u; v--) {
+            c[0] = (uint8_t)(c[0] + 12u);
+            sort_notes(c, k);
+        }
+        for (; v < 0 && k >= 2u && c[k - 1u] >= 24u; v++) {
+            c[k - 1u] = (uint8_t)(c[k - 1u] - 12u);
+            sort_notes(c, k);
+        }
     }
     return k;
 }

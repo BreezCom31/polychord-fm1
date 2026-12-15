@@ -716,6 +716,27 @@ static void t_chordplus(void)
     n = chord_play_notes(&trk[0], 67, 0, c);
     check(notes_are(c, n, 59, 62, 67, -1) || notes_are(c, n, 62, 67, 71, -1), "VLEAD: ... then G: B D G (or D G B), no jump up");
     trk[0].p[P_VLEAD] = 0;
+    /* VOICE (POLYCHORD): in P_VLEAD above bit 0; up: the lowest note an octave higher a step; down: the highest lower */
+    trk[0].p[P_VLEAD] = 1 * 2;
+    n = chord_play_notes(&trk[0], 60, 0, c);
+    check(notes_are(c, n, 64, 67, 72, -1), "VOICE +1: C E G -> E G C");
+    trk[0].p[P_VLEAD] = 3 * 2;
+    n = chord_play_notes(&trk[0], 60, 0, c);
+    check(notes_are(c, n, 72, 76, 79, -1), "VOICE +3: the triad an octave up");
+    trk[0].p[P_VLEAD] = -1 * 2;
+    n = chord_play_notes(&trk[0], 60, 0, c);
+    check(notes_are(c, n, 55, 60, 64, -1), "VOICE -1: C E G -> G C E below");
+    trk[0].p[P_VLEAD] = -6 * 2;
+    n = chord_play_notes(&trk[0], 60, 0, c);
+    check(notes_are(c, n, 36, 40, 43, -1), "VOICE -6: two octaves down");
+    trk[0].p[P_VLEAD] = 2 * 2 + 1;                    /* with VLEAD: the lead goes by the chords before VOICE */
+    vl_n[0] = 0;
+    n = chord_play_notes(&trk[0], 60, 0, c);
+    n = chord_play_notes(&trk[0], 65, 0, c);
+    check(notes_are(c, n, 69, 72, 77, -1), "VOICE +2 with VLEAD: C then F: C F A, then two steps up: A C F");
+    n = chord_play_notes(&trk[0], 65, 0, c);
+    check(notes_are(c, n, 69, 72, 77, -1), "VOICE with VLEAD: the same chord again: no drift upward");
+    trk[0].p[P_VLEAD] = 0;
     /* the sequencer: a chord step with STRUM 15 starts its notes one after the other */
     steps_clear(&trk[0]);
     trk[0].step[0].n = 3; trk[0].step[0].note[0] = 60; trk[0].step[0].note[1] = 64; trk[0].step[0].note[2] = 67;
