@@ -126,8 +126,8 @@ static void sframe(void)                              /* frame(), the output che
             for (i = 0; i < STQ; i++) on += stq[i].on;
             if (on > stq_max) stq_max = on;
         }
-        for (i = 0; i < STQ; i++)                     /* a strummed note waits at most 3 x 60 ms */
-            if (stq[i].on && (stq[i].left > 3u * 60u * FS / 1000u || stq[i].trk >= NPART)) {
+        for (i = 0; i < STQ; i++)                     /* a strummed note waits at most 12 x 60 ms (HARP: 4 notes, 3 octaves) */
+            if (stq[i].on && (stq[i].left > 12u * 60u * FS / 1000u || stq[i].trk >= NPART)) {
                 scheck(0, "fuzz: strum queue entry out of range");
                 stq[i].on = 0;
             }
