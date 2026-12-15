@@ -118,7 +118,7 @@ UI_SMALL static void sloop_splash(void)
     for (k = 1; k <= 3u; k++) {                         /* the text fades in: three steps */
         cv_begin(240, 36, C_BLACK);
         cv_text(120 - text_w(&FONT_S, b) / 2, 0, &FONT_S, b, RGB(196 * k / 3, 196 * k / 3, 204 * k / 3));
-        cv_text(120 - text_w(&FONT_S, "based on sloop + felucca") / 2, 18, &FONT_S, "based on sloop + felucca",
+        cv_text(120 - text_w(&FONT_S, "sloop + orchid") / 2, 18, &FONT_S, "sloop + orchid",
                 RGB(96 * k / 3, 96 * k / 3, 104 * k / 3));
         cv_blit(0, 202);
 #ifdef SLOOP_SPLASH_ANIM
