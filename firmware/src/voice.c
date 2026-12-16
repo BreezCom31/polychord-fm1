@@ -678,8 +678,8 @@ static void trk_note_chord(track_t *t, const uint8_t *notes, uint32_t n, uint32_
         }
     for (k = 0; rank + k * n < tot; k++) {
         uint32_t p = rank + k * n, note = notes[i] + 12u * k, d;
-        if (note > 127u)
-            break;
+        if (note > 127u || (k && note > PLAY_TOP))
+            break;                                      /* (no added note above C7) */
         if (mode == PF_DOWN) {
             p = tot - 1u - p;                           /* from the highest down */
         } else if (mode == PF_RAND) {                   /* its place in a shuffle of the chord (the same each time) */

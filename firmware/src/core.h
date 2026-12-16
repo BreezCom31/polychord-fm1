@@ -84,6 +84,8 @@ enum {                          /* per-track parameters */
 #define VL_LEAD(p) ((p) & 1)
 #define VL_VOICE(p) ((int32_t)(((p) >> 1) & 15) - ((((p) >> 1) & 8) ? 16 : 0))
 #define VL_NOTES(p) ((uint32_t)(((p) >> 5) & 15))
+#define PLAY_TOP 96u            /* C7: VOICE and NOTES add no note above it (higher, the engines alias: a harsh, broken sound) */
+#define PLAY_LOW 36u            /* C2: VOICE takes no note below it */
 #define VL_PACK(lead, voice, notes) ((int16_t)(((lead) & 1) | (((voice) & 15) << 1) | (((notes) & 15) << 5)))
 
 enum {                          /* global parameters */

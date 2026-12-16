@@ -406,11 +406,11 @@ static uint32_t chord_play_notes(track_t *t, uint32_t n, uint32_t mods, uint8_t 
          * note an octave higher; each step down, the highest an octave lower. After VLEAD, which goes by the
          * chord as it was before this */
         int32_t v = VL_VOICE(t->p[P_VLEAD]);
-        for (; v > 0 && k >= 2u && c[0] + 12u <= 120u; v--) {
+        for (; v > 0 && k >= 2u && c[0] + 12u <= PLAY_TOP; v--) {
             c[0] = (uint8_t)(c[0] + 12u);
             sort_notes(c, k);
         }
-        for (; v < 0 && k >= 2u && c[k - 1u] >= 24u; v++) {
+        for (; v < 0 && k >= 2u && c[k - 1u] >= PLAY_LOW + 12u; v++) {
             c[k - 1u] = (uint8_t)(c[k - 1u] - 12u);
             sort_notes(c, k);
         }

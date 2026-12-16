@@ -787,6 +787,12 @@ static void t_chordplus(void)
     trk[0].p[P_VLEAD] = VL_PACK(0, -6, 0);
     n = chord_play_notes(&trk[0], 60, 0, c);
     check(notes_are(c, n, 36, 40, 43, -1), "VOICE -6: two octaves down");
+    trk[0].p[P_VLEAD] = VL_PACK(0, 6, 0);
+    n = chord_play_notes(&trk[0], 84, 0, c);
+    check(notes_are(c, n, 88, 91, 96, -1), "VOICE +6 on a high chord (C6 E6 G6): one step up only, nothing above C7 (no shrill notes)");
+    trk[0].p[P_VLEAD] = VL_PACK(0, -6, 0);
+    n = chord_play_notes(&trk[0], 48, 0, c);
+    check(notes_are(c, n, 36, 40, 43, -1), "VOICE -6 on a low chord (C3 E3 G3): one octave down only, nothing below C2 (no mud)");
     trk[0].p[P_VLEAD] = VL_PACK(1, 2, 0);                    /* with VLEAD: the lead goes by the chords before VOICE */
     vl_n[0] = 0;
     n = chord_play_notes(&trk[0], 60, 0, c);
